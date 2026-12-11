@@ -24,7 +24,7 @@ Scope details: `docs/GOOGLE_SCOPE_JUSTIFICATION.md`. Compliance audit: `docs/COM
 |---|---|
 | App name | GMBmirror |
 | User support email | gmbmirror@gmail.com |
-| App logo | 120×120 px PNG of the GMBmirror mark (blue pin tile + wordmark). **To produce:** the repo has the SVG icon `src/app/icon.svg`; export a square PNG (no Google marks). |
+| App logo | 120×120 px PNG of the GMBmirror mark: ready at `public/brand/oauth-logo-120.png` (no Google marks). |
 | Application home page | `https://<domain>/` |
 | Application privacy policy | `https://<domain>/privacy` |
 | Application terms of service | `https://<domain>/terms` |

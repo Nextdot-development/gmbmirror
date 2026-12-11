@@ -103,3 +103,15 @@ test("startup warnings: a Google redirect URI for another address, and an unused
   assert.ok(w[0].startsWith("GOOGLE_REDIRECT_URI") && w[1].startsWith("SUPABASE_SERVICE_ROLE_KEY"));
   assert.ok(!w.join(" ").includes("localhost") && !w.join(" ").includes("eyJsecret"));
 });
+
+test("Vercel Production refuses to start without the public https address (email links would point to localhost)", () => {
+  const appProblems = (e: Record<string, string | undefined>) =>
+    configProblems({ APP_MODE: "supabase", SESSION_SECRET: "s".repeat(40), ...e } as unknown as NodeJS.ProcessEnv).filter((p) => p.includes("NEXT_PUBLIC_APP_URL must be"));
+  for (const bad of [undefined, "", "http://localhost:3000", "https://localhost:3000", "http://gmbmirror.com", "gmbmirror.com", "https://127.0.0.1"]) {
+    assert.equal(appProblems({ VERCEL_ENV: "production", NEXT_PUBLIC_APP_URL: bad }).length, 1, String(bad));
+  }
+  assert.equal(appProblems({ VERCEL_ENV: "production", NEXT_PUBLIC_APP_URL: "https://gmbmirror.com" }).length, 0);
+  // Preview and local development are not held to it (previews have their own addresses; local is http://localhost).
+  assert.equal(appProblems({ VERCEL_ENV: "preview", NEXT_PUBLIC_APP_URL: "http://localhost:3000" }).length, 0);
+  assert.equal(appProblems({ NEXT_PUBLIC_APP_URL: "http://localhost:3000" }).length, 0);
+});

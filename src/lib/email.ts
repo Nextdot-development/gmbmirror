@@ -1,5 +1,6 @@
 import "server-only";
 import { BRAND } from "./brand";
+import { env } from "./env";
 import { db } from "./store";
 import { LIMITS, takeShared } from "./ratelimit";
 
@@ -122,7 +123,7 @@ export function layout(o: { title: string; paragraphs: string[]; link?: { href: 
   const html = `<!doctype html><html><body style="margin:0;background:#f4f7ff;font-family:Arial,Helvetica,sans-serif;color:#0f172a">
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f4f7ff;padding:24px 12px"><tr><td align="center">
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;background:#ffffff;border-radius:12px;border:1px solid #dbe4ff">
-<tr><td style="padding:20px 24px;border-bottom:1px solid #e5ecff;font-size:18px;font-weight:bold"><span style="color:#0f172a">GMB</span><span style="color:#2463FF">mirror</span></td></tr>
+<tr><td style="padding:20px 24px;border-bottom:1px solid #e5ecff;font-size:18px;font-weight:bold"><img src="${esc(env.appUrl())}/brand/gmbmirror-logo.png" width="184" height="30" alt="${esc(BRAND.name)}" style="display:block;border:0;color:#0f172a"></td></tr>
 <tr><td style="padding:24px">
 <h1 style="margin:0 0 16px;font-size:20px;line-height:1.3">${esc(o.title)}</h1>
 ${o.paragraphs.map((p) => `<p style="margin:0 0 14px;font-size:15px;line-height:1.55">${esc(p).replace(/\n/g, "<br>")}</p>`).join("\n")}

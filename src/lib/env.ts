@@ -11,6 +11,16 @@ export function configProblems(e: NodeJS.ProcessEnv = process.env): string[] {
     out.push(`APP_MODE must be exactly "demo" or "supabase" (it is ${mode ? `"${mode}"` : "not set"}).`);
     return out;
   }
+  // Production on Vercel: every email link, Google's callback and the session cookies are built from this address. A
+  // missing or local value would quietly send people to localhost, so the server refuses to start instead.
+  if (e.VERCEL_ENV === "production") {
+    const app = e.NEXT_PUBLIC_APP_URL?.trim();
+    let host = "";
+    try { host = app ? new URL(app).hostname : ""; } catch { /* reported below */ }
+    if (!app || !app.startsWith("https://") || !host || ["localhost", "127.0.0.1", "[::1]"].includes(host)) {
+      out.push("NEXT_PUBLIC_APP_URL must be the public https address in Production (https://gmbmirror.com). Without it, email links and Google sign-in would point to localhost.");
+    }
+  }
   if (mode === "demo") {
     // Vercel (and other serverless hosts) do not keep written files: demo accounts and data would vanish. No override.
     if (e.VERCEL === "1" || e.VERCEL_ENV) {

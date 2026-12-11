@@ -181,6 +181,9 @@ export function signupError(code?: string): string {
   }
 }
 
+/** Cookie (path /auth, one hour) marking that this browser asked for a password reset. Read by /auth/confirm. */
+export const RESET_PENDING = "ge_reset_pending";
+
 /** Supabase could not hand the email to its mail server (SMTP not set up, refused, or down). */
 const emailSendFailed = (e: { message?: string; code?: string }) => /sending .*email|smtp|mail server/i.test(e.message ?? "");
 const SEND_FAILED = "We could not send the confirmation email just now, so the account cannot be confirmed yet. Try again in a few minutes. If it keeps happening, email gmbmirror@gmail.com.";
@@ -334,9 +337,18 @@ export async function completeEmailLink(p: { tokenHash?: string | null; type?: s
 export async function requestPasswordReset(email: string): Promise<{ error?: string }> {
   if (env.mode() !== "supabase") return { error: "Password reset needs the live service. It is not available in this local demo." };
   const sb = await supabaseServer();
-  const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: `${env.appUrl()}/auth/confirm?next=/reset-password` });
+  // Where Supabase sends the person after checking the link (it must be on Supabase's Redirect URLs list, or Supabase
+  // falls back to its Site URL). type=recovery tells /auth/confirm to open the new-password page.
+  const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: `${env.appUrl()}/auth/confirm?type=recovery&next=/reset-password` });
   const code = (error as { code?: string } | null)?.code;
   if (code === "over_email_send_rate_limit" || code === "over_request_rate_limit") return { error: "Too many reset emails were sent. Try again in about an hour." };
+  if (error) {
+    if (emailSendFailed(error)) console.error("[auth] reset email not sent:", error.message);
+    return { error: "We could not send the reset email just now. Try again in a few minutes. If it keeps happening, email gmbmirror@gmail.com." };
+  }
+  // Remembers, in this browser only, that a reset was asked for: a link that arrives without its type (Supabase's
+  // default template falling back to the home page) still opens the new-password page instead of the dashboard.
+  (await cookies()).set(RESET_PENDING, "1", { httpOnly: true, sameSite: "lax", secure: env.appUrl().startsWith("https://"), path: "/auth", maxAge: 3600 });
   return {};
 }
 
