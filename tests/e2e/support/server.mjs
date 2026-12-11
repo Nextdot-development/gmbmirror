@@ -239,7 +239,7 @@ const LOCS = {
   "locations/2001": { name: "locations/2001", title: "Glow Salon", storefrontAddress: { addressLines: ["FC Road"], locality: "Pune" }, metadata: { placeId: "ChIJe2eSalon0000001" } },
 };
 // loseAnswer: the next new post is kept but its answer is lost (503), as when a request times out after Google acted.
-const freshGbp = () => ({ fail: "", failPath: "", failMethod: "", loseAnswer: "", expiresIn: 3600, refresh: "ok", replyState: "APPROVED", tokens: new Map(), issued: 0, refreshes: 0, revoked: 0, replies: {}, posts: [], seq: 0, calls: [] });
+const freshGbp = () => ({ fail: "", failPath: "", failMethod: "", loseAnswer: "", expiresIn: 3600, refresh: "ok", replyState: "APPROVED", tokens: new Map(), other: new Set(), issued: 0, refreshes: 0, revoked: 0, replies: {}, posts: [], seq: 0, calls: [] });
 let gbp = freshGbp();
 const REVIEWERS = ["Asha Patel", "Rohit Nayak", "Sunita Das", "Imran Sheikh", "Pooja Mishra"];
 function reviewsFor(parent) {
@@ -277,24 +277,29 @@ function gbpApi(req, res, u, body) {
   if (path === "/oauth/token") {
     const f = new URLSearchParams(body);
     if (f.get("client_id") !== "e2e-fake-client-id" || f.get("client_secret") !== "e2e-fake-client-secret") return send(401, { error: "invalid_client" });
-    const issue = (expiresIn, extra = {}) => {
+    // Tokens from the e2e-good-other sign-in (and its refresh token) belong to a second Google user.
+    const issue = (expiresIn, extra = {}, other = false) => {
       const t = `at-${++gbp.issued}`;
       gbp.tokens.set(t, Date.now() + expiresIn * 1000);
+      if (other) gbp.other.add(t);
       return { access_token: t, expires_in: expiresIn, token_type: "Bearer", ...extra };
     };
     if (f.get("grant_type") === "authorization_code") {
       if (!f.get("code_verifier")) return send(400, { error: "invalid_request", error_description: "Missing code verifier." });
       const code = f.get("code");
-      const email = code === "e2e-good-other" ? "other-owner@example.test" : "owner@example.test";
-      const idToken = `x.${Buffer.from(JSON.stringify({ email })).toString("base64url")}.y`;
-      if (code === "e2e-good" || code === "e2e-good-other") return send(200, issue(gbp.expiresIn, { refresh_token: "rt-e2e", scope: "https://www.googleapis.com/auth/business.manage openid https://www.googleapis.com/auth/userinfo.email", id_token: idToken }));
-      if (code === "e2e-noscope") return send(200, issue(3600, { refresh_token: "rt-e2e", scope: "openid https://www.googleapis.com/auth/userinfo.email", id_token: idToken }));
+      // The app asks only for business.manage, so Google sends no ID token. e2e-noscope stands for a grant that
+      // still lacks the Business Profile permission (an older multi-scope request where the box was left unticked).
+      if (code === "e2e-good" || code === "e2e-good-other") {
+        const other = code === "e2e-good-other";
+        return send(200, issue(gbp.expiresIn, { refresh_token: other ? "rt-e2e-other" : "rt-e2e", scope: "https://www.googleapis.com/auth/business.manage" }, other));
+      }
+      if (code === "e2e-noscope") return send(200, issue(3600, { refresh_token: "rt-e2e", scope: "openid https://www.googleapis.com/auth/userinfo.email" }));
       return send(400, { error: "invalid_grant", error_description: "Bad Request" });
     }
     if (f.get("grant_type") === "refresh_token") {
-      if (gbp.refresh === "invalid_grant" || f.get("refresh_token") !== "rt-e2e") return send(400, { error: "invalid_grant", error_description: "Token has been expired or revoked." });
+      if (gbp.refresh === "invalid_grant" || !["rt-e2e", "rt-e2e-other"].includes(f.get("refresh_token"))) return send(400, { error: "invalid_grant", error_description: "Token has been expired or revoked." });
       gbp.refreshes++;
-      return send(200, issue(3600));
+      return send(200, issue(3600, {}, f.get("refresh_token") === "rt-e2e-other"));
     }
     return send(400, { error: "unsupported_grant_type" });
   }
@@ -319,6 +324,7 @@ function gbpApi(req, res, u, body) {
   let m;
   if (path === "/accounts/v1/accounts") {
     if (u.searchParams.get("pageSize") !== "20") return send(400, { error: { code: 400, status: "INVALID_ARGUMENT", message: "pageSize" } });
+    if (gbp.other.has(token)) return send(200, { accounts: [{ name: "accounts/300", accountName: "Other owner (personal)", type: "PERSONAL", role: "PRIMARY_OWNER" }] });
     return u.searchParams.get("pageToken") === "acc-p2"
       ? send(200, { accounts: [{ name: "accounts/200", accountName: "Owner (personal)", type: "PERSONAL", role: "PRIMARY_OWNER" }] })
       : send(200, { accounts: [{ name: "accounts/100", accountName: "Zentrix Group", type: "LOCATION_GROUP", role: "OWNER" }], nextPageToken: "acc-p2" });
@@ -328,6 +334,7 @@ function gbpApi(req, res, u, body) {
     const pick = (...ids) => ids.map((id) => ({ name: LOCS[id].name, title: LOCS[id].title, storefrontAddress: LOCS[id].storefrontAddress, metadata: LOCS[id].metadata }));
     if (m[1] === "accounts/100") return u.searchParams.get("pageToken") === "loc-p2" ? send(200, { locations: pick("locations/1003") }) : send(200, { locations: pick("locations/1001", "locations/1002"), nextPageToken: "loc-p2" });
     if (m[1] === "accounts/200") return send(200, { locations: pick("locations/1001", "locations/2001") });
+    if (m[1] === "accounts/300") return send(200, { locations: pick("locations/1002") });
     return send(404, { error: { code: 404, status: "NOT_FOUND" } });
   }
   if ((m = path.match(/^\/info\/v1\/(locations\/\d+)$/))) return LOCS[m[1]] ? send(200, LOCS[m[1]]) : send(404, { error: { code: 404, status: "NOT_FOUND" } });

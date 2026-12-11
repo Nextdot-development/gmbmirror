@@ -90,7 +90,10 @@ export type GbpInsights = {
 };
 
 export type GoogleConnection = {
+  /** The Google account's email. Only connections made while the app also asked for the email scope have it. */
   email: string;
+  /** The Business Profile account's name (for a personal account, the owner's name), to show what is connected. */
+  accountLabel?: string;
   /** AES-GCM encrypted JSON of tokens. */
   tokens: string;
   accountName?: string;

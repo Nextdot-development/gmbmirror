@@ -12,7 +12,18 @@ import type { GoogleConnection, Review } from "./types";
  */
 
 export const MANAGE_SCOPE = "https://www.googleapis.com/auth/business.manage";
-export const SCOPES = [MANAGE_SCOPE, "openid", "email"];
+/**
+ * Only the Business Profile scope. Asking for sign-in scopes (openid, email) as well makes Google show its granular
+ * consent screen, where the Business Profile permission is a checkbox the owner can leave unticked; the grant then
+ * arrives without it and nothing can be connected. With one non-sign-in scope Google asks all-or-nothing.
+ * https://developers.google.com/identity/protocols/oauth2/resources/granular-permissions
+ */
+export const SCOPES = [MANAGE_SCOPE];
+
+/** Scope names (never tokens) for the server log: what was asked for, what Google granted, what is missing. */
+export function scopeReport(granted: string[]): { requested: string[]; granted: string[]; missing: string[] } {
+  return { requested: SCOPES, granted, missing: SCOPES.filter((s) => !granted.includes(s)) };
+}
 
 export const redirectUri = () => process.env.GOOGLE_REDIRECT_URI || `${env.appUrl()}/api/google/callback`;
 
@@ -57,8 +68,9 @@ async function tokenRequest(body: Record<string, string>): Promise<TokenResponse
     throw new GbpError("network");
   }
   if (!res.ok) {
-    const j = (await res.json().catch(() => ({}))) as { error?: string };
-    console.error(`[gbp] token ${body.grant_type} -> ${res.status} ${j.error ?? ""}`);
+    const j = (await res.json().catch(() => ({}))) as { error?: string; error_description?: string };
+    // Google's error code and description only (never the request body, which holds the code, secret or tokens).
+    console.error(`[gbp] token ${body.grant_type} -> ${res.status} ${j.error ?? ""}${j.error_description ? `: ${j.error_description.slice(0, 200)}` : ""}`);
     if (j.error === "invalid_grant" || res.status === 401) throw new GbpError("reconnect", res.status, j.error ?? "");
     if (res.status >= 500) throw new GbpError("unavailable", res.status, j.error ?? "");
     // invalid_client, unauthorized_client, redirect_uri_mismatch: a server setup problem, logged above.
@@ -84,6 +96,8 @@ function emailFrom(idToken?: string): string {
 export async function exchangeCode(code: string, codeVerifier: string): Promise<{ conn: Omit<GoogleConnection, "connectedAt"> }> {
   const t = await tokenRequest({ code, code_verifier: codeVerifier, grant_type: "authorization_code", redirect_uri: redirectUri() });
   const scopes = (t.scope ?? "").split(/\s+/).filter(Boolean);
+  const report = scopeReport(scopes);
+  console.info(`[gbp] oauth grant requested=${report.requested.join(",")} granted=${t.scope === undefined ? "(not listed)" : report.granted.join(",") || "(none)"} missing=${t.scope === undefined ? "(unknown)" : report.missing.join(",") || "(none)"}`);
   const tokens: Tokens = { access_token: t.access_token, refresh_token: t.refresh_token, expires_at: Date.now() + t.expires_in * 1000 };
   const conn = { email: emailFrom(t.id_token), tokens: encrypt(JSON.stringify(tokens)), scopes };
   if (t.scope !== undefined && !scopes.includes(MANAGE_SCOPE)) {

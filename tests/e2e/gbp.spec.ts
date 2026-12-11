@@ -323,7 +323,7 @@ test("the sign-in must be finished by the user who started it, with the PKCE coo
   expect(account.data().google).toBeUndefined();
 });
 
-test("a different Google account does not inherit the location; disconnect revokes and deletes the tokens", async ({ page, account }) => {
+test("a different Google account does not inherit the location and is named by its Business Profile account; disconnect revokes and deletes the tokens", async ({ page, account }) => {
   // No Settings listing here, so nothing is chosen automatically: the owner picks Patia by hand.
   await connectGoogle(page);
   await page.getByRole("radio", { name: /Zentrix Skin Clinic, Patia/ }).check();
@@ -332,12 +332,12 @@ test("a different Google account does not inherit the location; disconnect revok
   const accountCalls = async () => (await gbpCalls()).calls.filter((c) => c.path === "/accounts/v1/accounts").length;
   const before = await accountCalls();
   await connectGoogle(page, "e2e-good-other");
-  await expect(page.locator("main")).toContainText("Connected as other-owner@example.test");
+  await expect(page.locator("main")).toContainText("Connected as Other owner (personal)");
   // The old account's location is not carried over: the new account's locations are discovered, and the one with
   // the business's listing (Patia, chosen above) is picked from them.
   expect(await accountCalls()).toBeGreaterThan(before);
   await expect(status(page)).toHaveText("Connected");
-  expect(account.data().google).toMatchObject({ email: "other-owner@example.test", locationName: "locations/1002" });
+  expect(account.data().google).toMatchObject({ email: "", accountLabel: "Other owner (personal)", accountName: "accounts/300", locationName: "locations/1002" });
   await submit(page, "Disconnect and delete stored tokens");
   await expect(page.getByRole("status")).toHaveText("Disconnected. Google confirmed this app no longer has access, and the stored tokens were deleted.");
   expect((await gbpCalls()).revoked).toBeGreaterThanOrEqual(1);

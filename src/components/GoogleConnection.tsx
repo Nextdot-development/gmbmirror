@@ -87,7 +87,7 @@ export function GoogleConnectionPanel({
       ) : (
         <div className="mt-4 flex flex-col gap-4">
           <p className="body-5 break-words">
-            Connected as {google.email || "your Google account"} on {fmtDate(google.connectedAt)}.
+            Connected as {google.email || google.accountLabel || "your Google account"} on {fmtDate(google.connectedAt)}.
             {google.locationTitle ? <> Managing: <strong>{google.locationTitle}</strong>{google.locationAddress ? `, ${google.locationAddress}` : ""}.</> : null}
           </p>
           {status === "reconnect" ? (

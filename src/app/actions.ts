@@ -470,7 +470,7 @@ export async function disconnectGoogleAction(fd: FormData) {
   await db.deleteGoogle(scope);
   if (conn) {
     const name = (await db.getBusiness(scope))?.name;
-    after(() => notifySecurity(user, "google_disconnected", `Google account: ${conn.email ?? "unknown"}${name ? `, location: ${name}` : ""}.`).then(() => undefined, () => undefined));
+    after(() => notifySecurity(user, "google_disconnected", `Google account: ${conn.email || conn.accountLabel || "unknown"}${name ? `, location: ${name}` : ""}.`).then(() => undefined, () => undefined));
   }
   revalidatePath("/app", "layout");
   const page = fd?.get("back") === "settings" ? "/app/settings" : "/app/google-profile";
@@ -643,7 +643,7 @@ export async function addGoogleLocationAction(_: FormState, fd: FormData): Promi
   await db.updateLocations(user.id, (cur) => ({ active: id, ids: [...cur.ids, id] }));
   await db.saveBusiness(next, { name: pick.title, website: "", location: pick.city || b.location, type: b.type, category: defaultCategory(b.type), language: b.language ?? "en",
     audit: {}, sources: { name: "google" }, createdAt: new Date().toISOString() });
-  await db.saveGoogle(next, { email: conn.email, tokens: conn.tokens, scopes: conn.scopes, connectedAt: new Date().toISOString(), ...locationFields(pick) });
+  await db.saveGoogle(next, { email: conn.email, accountLabel: conn.accountLabel, tokens: conn.tokens, scopes: conn.scopes, connectedAt: new Date().toISOString(), ...locationFields(pick) });
   const sync = await syncBusinessFromGoogle(next);
   revalidatePath("/app", "layout");
   redirect(`/app?added=${sync.error ? "unsynced" : "1"}`);

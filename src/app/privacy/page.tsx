@@ -57,14 +57,13 @@ export default function Privacy() {
 
       <Sec id="google" title="3. Google user data">
         <p>
-          When you connect a Google account, Google asks you to grant {BRAND.name} these permissions (the exact scopes requested):
+          When you connect a Google account, Google asks you to grant {BRAND.name} one permission (the exact scope requested):
         </p>
         <Bullets items={[
           <><strong>Manage your Business Profile</strong> (<code>https://www.googleapis.com/auth/business.manage</code>): to list the business accounts and locations you manage, read the location&apos;s profile, reviews, posts and performance, and publish the replies and posts you approve.</>,
-          <><strong>Your Google account email address and basic sign-in identity</strong> (<code>email</code>, <code>openid</code>): to show which Google account is connected and to make sure the same Google account is used when you reconnect or add locations.</>,
         ]} />
         <Table label="Google data we access" head={["Data", "Why we need it", "Stored?"]} rows={[
-          ["Google account email", "Show which account is connected; avoid mixing two Google accounts.", "Yes, while connected."],
+          ["Business Profile account name", "Show which account is connected. Connections made before this change may also hold the Google account email, kept only while connected.", "Yes, while connected."],
           ["Access and refresh tokens", "Call the Business Profile APIs for you, including scheduled posts and review automation you turn on.", "Yes, encrypted (see section 9), while connected. Deleted on disconnect or deletion."],
           ["Business accounts and locations", "Let you choose which location to manage.", "Only the chosen location: its Google resource name, title, address and Place ID."],
           ["Business profile (name, address, phone, website, category, description, opening hours, open and verification status)", "Show your profile, fill in your business details, calculate your profile score, write posts and reports.", "Yes: the latest copy, refreshed from Google while connected."],

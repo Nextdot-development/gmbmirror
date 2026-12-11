@@ -46,7 +46,8 @@ test.describe("public trust pages", () => {
   test("the privacy policy names every Google scope requested, the Limited Use statement and every provider", async ({ page }) => {
     await page.goto("/privacy");
     const google = page.locator("#google");
-    for (const s of ["https://www.googleapis.com/auth/business.manage", "email", "openid"]) await expect(google).toContainText(s);
+    await expect(google).toContainText("https://www.googleapis.com/auth/business.manage");
+    await expect(google).not.toContainText("openid");
     await expect(google).toContainText("Google API Services User Data Policy, including the Limited Use requirements");
     await expect(google).toContainText("We do not sell Google user data.");
     for (const provider of ["Supabase", "Vercel", "Anthropic", "Google", "Resend"]) await expect(page.locator("#sharing")).toContainText(provider);
@@ -66,7 +67,7 @@ test("Google page: the permission explainer lists exactly the scopes requested, 
   await page.goto("/app/google-profile");
   const box = page.getByTestId("google-permissions");
   await expect(box.getByTestId("google-scopes")).toContainText("business.manage");
-  await expect(box.getByTestId("google-scopes").locator("li")).toHaveCount(2);
+  await expect(box.getByTestId("google-scopes").locator("li")).toHaveCount(1);
   await expect(box).toContainText("It never deletes reviews, posts or your profile");
   await expect(box.getByRole("link", { name: "privacy policy" })).toHaveAttribute("href", "/privacy#google");
   await expect(box.getByRole("link", { name: "terms" })).toHaveAttribute("href", "/terms");

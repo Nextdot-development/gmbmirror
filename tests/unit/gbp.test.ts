@@ -222,13 +222,14 @@ test("OAuth: PKCE S256 challenge in the sign-in URL, with offline access and the
   assert.equal(u.searchParams.get("client_id"), "unit-client-id");
 });
 
-test("OAuth: exactly three scopes (Business Profile, sign-in identity, email) and the configured callback address", () => {
+test("OAuth: only the Business Profile scope (so Google asks all-or-nothing, with no checkbox to leave unticked) and the configured callback address", () => {
   const before = process.env.GOOGLE_REDIRECT_URI;
   try {
     const scopes = (u: URL) => u.searchParams.get("scope")!.split(" ").sort();
     process.env.GOOGLE_REDIRECT_URI = "https://gmbmirror.com/api/google/callback";
     const prod = new URL(authUrl("st", "ch"));
-    assert.deepEqual(scopes(prod), ["email", "https://www.googleapis.com/auth/business.manage", "openid"]);
+    assert.deepEqual(scopes(prod), ["https://www.googleapis.com/auth/business.manage"]);
+    assert.deepEqual([prod.searchParams.get("access_type"), prod.searchParams.get("prompt"), prod.searchParams.get("include_granted_scopes")], ["offline", "select_account consent", "true"]);
     assert.equal(prod.searchParams.get("redirect_uri"), "https://gmbmirror.com/api/google/callback");
     // Unset (local development): the app's own address plus /api/google/callback.
     delete process.env.GOOGLE_REDIRECT_URI;
@@ -253,6 +254,16 @@ test("OAuth: code exchange sends the PKCE verifier, encrypts the tokens, and ref
   answer({ access_token: "acc", refresh_token: "ref", expires_in: 3600, scope: "openid email" }, {});
   await assert.rejects(exchangeCode("code-2", "v"), (e: GbpError) => e.kind === "scope");
   assert.equal(sent[1].url.href, "https://oauth2.googleapis.com/revoke", "the partial grant is revoked");
+
+  // The grant Google gives for the Business Profile scope alone: no ID token, so no email; scope order and extra
+  // whitespace do not matter, and earlier grants listed by include_granted_scopes are accepted alongside it.
+  for (const scope of [MANAGE_SCOPE, `  ${MANAGE_SCOPE}  `, `https://www.googleapis.com/auth/userinfo.email openid ${MANAGE_SCOPE}`]) {
+    answer({ access_token: "acc", refresh_token: "ref", expires_in: 3600, scope });
+    const ok = await exchangeCode("code-3", "v");
+    assert.equal(ok.conn.email, "");
+    assert.ok(ok.conn.scopes?.includes(MANAGE_SCOPE));
+    assert.ok(!sent.some((r) => r.url.href.endsWith("/revoke")), "a full grant is not revoked");
+  }
 
   answer(err(400, { error: "invalid_grant" }));
   await assert.rejects(exchangeCode("used-code", "v"), (e: GbpError) => e.kind === "reconnect");

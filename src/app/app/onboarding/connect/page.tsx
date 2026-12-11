@@ -68,14 +68,14 @@ export default async function ConnectGoogle({ searchParams }: { searchParams: Pr
           <div className="inset">
             <p className="title-4">Google account connected</p>
             <p className="body-6 mt-1 text-muted">
-              Signed in as {google?.email || "your Google account"}. Your business locations will appear once live Google Business Profile features are switched on for this app.
+              Signed in as {google?.email || google?.accountLabel || "your Google account"}. Your business locations will appear once live Google Business Profile features are switched on for this app.
             </p>
           </div>
         ) : null}
 
         {now === "choose_location" ? (
           <div className="flex flex-col gap-3">
-            <p className="body-5">Signed in as <strong>{google?.email || "your Google account"}</strong>. Which business is yours?</p>
+            <p className="body-5">Signed in as <strong>{google?.email || google?.accountLabel || "your Google account"}</strong>. Which business is yours?</p>
             {locError ? <p role="alert" className="field-error">{locError}</p> : null}
             {!locError && !locations.length ? (
               <div className="inset">

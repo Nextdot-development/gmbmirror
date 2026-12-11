@@ -15,7 +15,7 @@ export default function Security() {
       <Sec id="google" title="Google connection">
         <Bullets items={[
           "Google sign-in uses OAuth 2.0 with PKCE and a one-time state value tied to your browser and your account, so a forged or replayed answer is refused.",
-          "We request one Business Profile permission (business.manage) plus your email address. A connection without the Business Profile permission is cancelled, not kept.",
+          "We request one permission: Business Profile (business.manage). A connection without the Business Profile permission is cancelled, not kept.",
           "Access and refresh tokens are encrypted with AES-256-GCM by our application before they are stored, decrypted only on our servers, and never sent to your browser.",
           "Disconnecting or deleting your data asks Google to cancel the access and deletes the tokens.",
         ]} />

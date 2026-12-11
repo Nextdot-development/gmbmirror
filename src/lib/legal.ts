@@ -12,7 +12,7 @@ export const LEGAL: {
   /** Governing law and courts, for example "the laws of India; courts of Bhubaneswar, Odisha". */
   governingLaw?: string;
 } = {
-  updated: "21 November 2026",
+  updated: "11 December 2026",
 };
 
 /** The public trust pages, in menu order. */
