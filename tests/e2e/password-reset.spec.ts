@@ -17,7 +17,8 @@ test("login links to password reset; in demo mode reset is clearly unavailable; 
 
   // A link without a valid token, or one pointing elsewhere, never signs anyone in or leaves the site.
   await page.goto("/auth/confirm?token_hash=forged&type=recovery&next=https://evil.example");
-  await page.waitForURL(/\/login\?link=expired$/);
-  await expect(page.getByTestId("link-expired")).toContainText("That link has expired or was already used.");
+  await page.waitForURL(/\/login\?link=expired&for=reset$/);
+  await expect(page.getByTestId("link-expired")).toContainText("That password reset link has expired or was already used.");
+  await expect(page.getByTestId("link-expired").getByRole("link", { name: "Ask for a new reset link" })).toHaveAttribute("href", "/forgot-password");
   expect(new URL(page.url()).host).toBe(new URL(test.info().project.use.baseURL!).host);
 });
