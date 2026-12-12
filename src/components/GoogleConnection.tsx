@@ -15,6 +15,7 @@ export const CONN_BADGE: Record<GbpStatus, { t: string; c: string }> = {
   reconnect: { t: "Reconnect needed", c: "badge-bad" },
   not_enabled: { t: "Connected, not switched on yet", c: "badge-warn" },
   choose_location: { t: "Choose a location", c: "badge-warn" },
+  location_lost: { t: "Location no longer accessible", c: "badge-bad" },
   connected: { t: "Connected", c: "badge-ok" },
 };
 
@@ -96,6 +97,12 @@ export function GoogleConnectionPanel({
               <a href={startHref} className="btn btn-primary btn-sm">Reconnect Google</a>
             </div>
           ) : null}
+          {status === "location_lost" ? (
+            <p role="alert" className="body-6 text-bad" data-testid="location-lost">
+              Google no longer lists {google.locationTitle ?? "this location"} for this Google account, so nothing is published to it and no other location was chosen in its place.
+              Check its access in Google Business Profile, then use Refresh businesses on the Locations page, or choose another location.
+            </p>
+          ) : null}
           {status === "not_enabled" ? (
             <p className="body-6 text-muted">Your Google account is connected. Live reviews, replies, posts and insights will be switched on for this app soon. Until then the Reviews page shows labelled samples and nothing is published.</p>
           ) : null}
@@ -115,7 +122,7 @@ export function GoogleConnectionPanel({
           ) : null}
           {truncated ? <p className="hint">Only the first 1000 locations of each account are listed.</p> : null}
           <div className="flex flex-wrap gap-2">
-            {status === "connected" && !changing ? <a href={changeHref} className="btn btn-secondary btn-sm">Change location</a> : null}
+            {(status === "connected" || status === "location_lost") && !changing ? <a href={changeHref} className="btn btn-secondary btn-sm">Change location</a> : null}
             <form action={disconnectGoogleAction}>{page === "settings" ? <input type="hidden" name="back" value="settings" /> : null}<button className="btn btn-secondary btn-sm" type="submit">Disconnect and delete stored tokens</button></form>
           </div>
           {google.lastError && status !== "reconnect" ? (

@@ -26,7 +26,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
   const { user, scope, business: initial } = await requireBusiness(["google", "places"]);
   const before = gbpStatus(await db.getGoogle(scope));
   const changing = sp.change === "1";
-  const wantLocations = before === "choose_location" || (before === "connected" && changing);
+  const wantLocations = before === "choose_location" || ((before === "connected" || before === "location_lost") && changing);
   const { locations, truncated, error: locError } = wantLocations ? await fetchLocations(scope) : { locations: [], truncated: false, error: undefined };
   // Reads the Business Profile again when the stored copy is missing or old, and fills empty details from it.
   const { conn: google, error: syncError } = await currentProfile(scope);

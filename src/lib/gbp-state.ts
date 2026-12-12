@@ -8,7 +8,7 @@ export type LiveConnection = GoogleConnection & { accountName: string; locationN
 
 /** True only when real Google calls are allowed and a location is chosen. */
 export function live(conn: GoogleConnection | null): conn is LiveConnection {
-  return Boolean(env.googleConfigured() && env.gbpApproved() && conn && !conn.needsReconnect && conn.accountName && conn.locationName);
+  return Boolean(env.googleConfigured() && env.gbpApproved() && conn && !conn.needsReconnect && conn.access?.state !== "lost" && conn.accountName && conn.locationName);
 }
 
 export type GbpStatus =
@@ -17,6 +17,7 @@ export type GbpStatus =
   | "reconnect" // Google refused the stored sign-in
   | "not_enabled" // connected, but live Business Profile calls are switched off (GBP_API_APPROVED)
   | "choose_location"
+  | "location_lost" // the Google sign-in can no longer manage the chosen location
   | "connected";
 
 export function gbpStatus(conn: GoogleConnection | null): GbpStatus {
@@ -25,6 +26,7 @@ export function gbpStatus(conn: GoogleConnection | null): GbpStatus {
   if (conn.needsReconnect) return "reconnect";
   if (!env.gbpApproved()) return "not_enabled";
   if (!conn.accountName || !conn.locationName) return "choose_location";
+  if (conn.access?.state === "lost") return "location_lost";
   return "connected";
 }
 
@@ -44,6 +46,9 @@ export const locationFields = (l: GbpLocation): Partial<GoogleConnection> => ({
   locationTitle: l.title,
   locationAddress: l.address || undefined,
   locationPlaceId: l.placeId,
+  accountTitle: l.accountName,
+  accountType: l.accountType,
+  access: { state: "ok", checkedAt: new Date().toISOString() },
   insights: undefined,
   profile: undefined,
 });

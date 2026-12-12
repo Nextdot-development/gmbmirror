@@ -1,9 +1,9 @@
 import "server-only";
 import { db, type Scope } from "./store";
 import { env } from "./env";
-import { accessToken, sampleReviews } from "./google";
+import { accessToken, sameGrant, sampleReviews } from "./google";
 import {
-  fetchInsights, fetchMonthly, GbpError, getProfile, getReview, listAccounts, listLocations, listPosts, listReviews,
+  checkLocation, fetchInsights, fetchMonthly, GbpError, getProfile, getReview, listAccounts, listLocations, listPosts, listReviews,
   type GbpLocation, type GbpPost, type ReviewPage,
 } from "./gbp-api";
 import type { GbpArea, GoogleConnection, Review, SourcedField } from "./types";
@@ -64,7 +64,9 @@ const message = (e: unknown) => (e instanceof Error ? e.message : "Google could 
 /* ---------------- locations ---------------- */
 
 export async function discoverLocations(token: string): Promise<{ locations: GbpLocation[]; truncated: boolean }> {
-  return listLocations(token, await listAccounts(token));
+  const accounts = await listAccounts(token);
+  const found = await listLocations(token, accounts);
+  return { locations: found.locations, truncated: found.truncated || Boolean(accounts.truncated) };
 }
 
 /** Every Business Profile location the connected Google account can manage. */
@@ -222,4 +224,96 @@ export async function refreshInsights(scope: Scope): Promise<{ error?: string }>
   } catch (e) {
     return { error: message(e) };
   }
+}
+
+/* ---------------- business directory: refresh and access checks ---------------- */
+
+export type DirectoryResult = {
+  /** App locations whose Google location was checked against Google's current list. */
+  checked: number;
+  /** Their ids, when Google no longer lists their location for this sign-in. */
+  lost: string[];
+  /** Locations Google lists that are not in the app yet. */
+  available: GbpLocation[];
+  truncated: boolean;
+  error?: string;
+};
+
+/**
+ * "Refresh businesses": asks Google once per sign-in (locations sharing a grant share one listing) which accounts and
+ * locations it can manage, then records on each app location whether its chosen Google location is still there. A
+ * location Google stopped listing is marked lost: nothing is published there and no other location is chosen in its
+ * place. Nothing is marked when Google could not answer, or when the listing was cut short (absent is then unknown).
+ */
+export async function refreshDirectory(userId: string, ids: string[]): Promise<DirectoryResult> {
+  const out: DirectoryResult = { checked: 0, lost: [], available: [], truncated: false };
+  if (!env.googleConfigured() || !env.gbpApproved()) return out;
+  const conns = (await Promise.all(ids.map(async (loc) => ({ loc, conn: await db.getGoogle({ userId, loc }) }))))
+    .filter((x): x is { loc: string; conn: GoogleConnection } => Boolean(x.conn && !x.conn.needsReconnect));
+  const groups: { loc: string; conn: GoogleConnection }[][] = [];
+  for (const x of conns) {
+    const g = groups.find((grp) => sameGrant(grp[0].conn, x.conn));
+    if (g) g.push(x);
+    else groups.push([x]);
+  }
+  const used = new Set(conns.map((x) => x.conn.locationName).filter(Boolean));
+  const seen = new Set<string>();
+  for (const group of groups) {
+    const lead = group[0];
+    let found: { locations: GbpLocation[]; truncated: boolean };
+    try {
+      found = await withGoogle({ userId, loc: lead.loc }, lead.conn, "locations", discoverLocations);
+    } catch (e) {
+      out.error = message(e);
+      continue;
+    }
+    out.truncated ||= found.truncated;
+    for (const l of found.locations) {
+      if (!used.has(l.location) && !seen.has(l.location)) out.available.push(l);
+      seen.add(l.location);
+    }
+    const checkedAt = new Date().toISOString();
+    for (const { loc, conn } of group) {
+      if (!conn.locationName) continue;
+      const hit = found.locations.find((l) => l.location === conn.locationName);
+      if (!hit && found.truncated) continue;
+      out.checked++;
+      if (!hit) out.lost.push(loc);
+      await patchConnection({ userId, loc }, conn.connectedAt, hit
+        ? { access: { state: "ok", checkedAt }, locationTitle: hit.title, locationAddress: hit.address || undefined, ...(hit.account === conn.accountName ? { accountTitle: hit.accountName, accountType: hit.accountType } : {}) }
+        : { access: { state: "lost", checkedAt } });
+    }
+  }
+  return out;
+}
+
+/**
+ * Before publishing: one small read of the target location. Google refusing it (no permission, or the location is
+ * gone) marks the location lost and stops the publication; a temporary problem is thrown for the caller to retry.
+ */
+export async function verifyAccess(scope: Scope, conn: LiveConnection): Promise<{ ok: true } | { ok: false; reason: string }> {
+  try {
+    await withGoogle(scope, conn, "locations", (t) => checkLocation(t, conn.locationName));
+    if (conn.access?.state !== "ok") await patchConnection(scope, conn.connectedAt, { access: { state: "ok", checkedAt: new Date().toISOString() } });
+    return { ok: true };
+  } catch (e) {
+    if (e instanceof GbpError && (e.kind === "permission" || e.kind === "not_found")) {
+      await patchConnection(scope, conn.connectedAt, { access: { state: "lost", checkedAt: new Date().toISOString() } });
+      return { ok: false, reason: "Your Google account can no longer manage this business location, so nothing was published. Check its access in Google Business Profile, then use Refresh businesses." };
+    }
+    throw e;
+  }
+}
+
+/**
+ * The Google sign-in that lists the businesses to add: the current location's when it is connected, otherwise the
+ * first connected location's. Server side only; its tokens never leave the server.
+ */
+export async function directorySource(userId: string, ids: string[], active: string): Promise<{ scope: Scope; conn: LiveConnection } | null> {
+  for (const loc of [active, ...ids.filter((x) => x !== active)]) {
+    const scope = { userId, loc };
+    const conn = await db.getGoogle(scope);
+    if (live(conn)) return { scope, conn };
+  }
+  return null;
 }

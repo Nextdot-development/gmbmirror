@@ -63,6 +63,8 @@ export const LIMITS = {
   gbpEditsPerLocation: { limit: Number(process.env.GBP_EDITS_PER_MIN) > 0 ? Number(process.env.GBP_EDITS_PER_MIN) : 10, windowMs: 60_000 },
   /** Manual "update insights" and "check Google again" requests, per user. */
   gbpRefreshPerUser: { limit: 20, windowMs: 60 * 60_000 },
+  /** "Refresh businesses": one Google listing of accounts and locations per sign-in, per press. */
+  gbpDirectoryPerUser: { limit: 10, windowMs: 10 * 60_000 },
 } satisfies Record<string, Limit>;
 
 function prune(now: number) {

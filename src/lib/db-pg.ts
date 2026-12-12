@@ -255,11 +255,24 @@ export async function pgDeleteAccount(userId: string): Promise<void> {
 }
 
 /** Every location's business name for one user, in one query (the app's location menu). */
-export async function pgBusinessNames(userId: string): Promise<Record<string, string | undefined>> {
-  const rows = await query<{ location_id: string; name: string | null }>(
-    "select location_id, value->>'name' as name from public.location_records where user_id = $1 and key = 'business'", [userId]);
-  return Object.fromEntries(rows.map((r) => [r.location_id, r.name ?? undefined]));
+/** Every location's switcher summary in one query: selected fields only, so no token ever leaves the database here. */
+export async function pgLocationSummaries(userId: string): Promise<SummaryRow[]> {
+  return query<SummaryRow>(
+    `select l.id as location_id, b.value->>'name' as name, b.value->>'location' as city,
+            g.connection->>'locationTitle' as g_title, g.connection->>'locationAddress' as g_address,
+            coalesce(g.connection->>'accountTitle', g.connection->>'accountLabel') as account, g.connection->>'accountType' as account_type,
+            g.connection->>'locationName' as location_name, coalesce((g.connection->>'needsReconnect')::boolean, false) as needs_reconnect,
+            g.connection#>>'{access,state}' as access_state, (g.connection is not null) as has_google
+       from public.locations l
+       left join public.location_records b on b.user_id = l.user_id and b.location_id = l.id and b.key = 'business'
+       left join public.google_connections g on g.user_id = l.user_id and g.location_id = l.id
+      where l.user_id = $1`, [userId]);
 }
+
+export type SummaryRow = {
+  location_id: string; name: string | null; city: string | null; g_title: string | null; g_address: string | null; account: string | null; account_type: string | null;
+  location_name: string | null; needs_reconnect: boolean; access_state: string | null; has_google: boolean;
+};
 
 export async function pgListUserIds(): Promise<string[]> {
   return (await query<{ user_id: string }>("select user_id from public.accounts order by created_at")).map((r) => r.user_id);

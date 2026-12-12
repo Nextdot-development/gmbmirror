@@ -239,7 +239,8 @@ const LOCS = {
   "locations/2001": { name: "locations/2001", title: "Glow Salon", storefrontAddress: { addressLines: ["FC Road"], locality: "Pune" }, metadata: { placeId: "ChIJe2eSalon0000001" } },
 };
 // loseAnswer: the next new post is kept but its answer is lost (503), as when a request times out after Google acted.
-const freshGbp = () => ({ fail: "", failPath: "", failMethod: "", loseAnswer: "", expiresIn: 3600, refresh: "ok", replyState: "APPROVED", tokens: new Map(), other: new Set(), issued: 0, refreshes: 0, revoked: 0, replies: {}, posts: [], seq: 0, calls: [] });
+// hide: locations this Google user lost access to (not listed, and 403 when read). noAccounts: the user manages none.
+const freshGbp = () => ({ fail: "", failPath: "", failMethod: "", loseAnswer: "", hide: "", noAccounts: "", expiresIn: 3600, refresh: "ok", replyState: "APPROVED", tokens: new Map(), other: new Set(), issued: 0, refreshes: 0, revoked: 0, replies: {}, posts: [], seq: 0, calls: [] });
 let gbp = freshGbp();
 const REVIEWERS = ["Asha Patel", "Rohit Nayak", "Sunita Das", "Imran Sheikh", "Pooja Mishra"];
 function reviewsFor(parent) {
@@ -324,6 +325,7 @@ function gbpApi(req, res, u, body) {
   let m;
   if (path === "/accounts/v1/accounts") {
     if (u.searchParams.get("pageSize") !== "20") return send(400, { error: { code: 400, status: "INVALID_ARGUMENT", message: "pageSize" } });
+    if (gbp.noAccounts) return send(200, {});
     if (gbp.other.has(token)) return send(200, { accounts: [{ name: "accounts/300", accountName: "Other owner (personal)", type: "PERSONAL", role: "PRIMARY_OWNER" }] });
     return u.searchParams.get("pageToken") === "acc-p2"
       ? send(200, { accounts: [{ name: "accounts/200", accountName: "Owner (personal)", type: "PERSONAL", role: "PRIMARY_OWNER" }] })
@@ -331,13 +333,16 @@ function gbpApi(req, res, u, body) {
   }
   if ((m = path.match(/^\/info\/v1\/(accounts\/\d+)\/locations$/))) {
     if (!u.searchParams.get("readMask")) return send(400, { error: { code: 400, status: "INVALID_ARGUMENT", message: "readMask is required" } });
-    const pick = (...ids) => ids.map((id) => ({ name: LOCS[id].name, title: LOCS[id].title, storefrontAddress: LOCS[id].storefrontAddress, metadata: LOCS[id].metadata }));
+    const pick = (...ids) => ids.filter((id) => !gbp.hide.split(",").includes(id)).map((id) => ({ name: LOCS[id].name, title: LOCS[id].title, storefrontAddress: LOCS[id].storefrontAddress, metadata: LOCS[id].metadata }));
     if (m[1] === "accounts/100") return u.searchParams.get("pageToken") === "loc-p2" ? send(200, { locations: pick("locations/1003") }) : send(200, { locations: pick("locations/1001", "locations/1002"), nextPageToken: "loc-p2" });
     if (m[1] === "accounts/200") return send(200, { locations: pick("locations/1001", "locations/2001") });
     if (m[1] === "accounts/300") return send(200, { locations: pick("locations/1002") });
     return send(404, { error: { code: 404, status: "NOT_FOUND" } });
   }
-  if ((m = path.match(/^\/info\/v1\/(locations\/\d+)$/))) return LOCS[m[1]] ? send(200, LOCS[m[1]]) : send(404, { error: { code: 404, status: "NOT_FOUND" } });
+  if ((m = path.match(/^\/info\/v1\/(locations\/\d+)$/))) {
+    if (gbp.hide.split(",").includes(m[1])) return send(403, { error: { code: 403, status: "PERMISSION_DENIED", message: "The caller does not have permission" } });
+    return LOCS[m[1]] ? send(200, LOCS[m[1]]) : send(404, { error: { code: 404, status: "NOT_FOUND" } });
+  }
   if ((m = path.match(/^\/v4\/v4\/(accounts\/\d+\/locations\/\d+)\/reviews$/))) {
     const all = reviewsFor(m[1]);
     const second = u.searchParams.get("pageToken") === "rev-p2";
@@ -423,7 +428,7 @@ http
     if (u.pathname === "/gbp-calls") return res.end(JSON.stringify({ calls: gbp.calls, refreshes: gbp.refreshes, revoked: gbp.revoked, posts: gbp.posts, replies: gbp.replies }));
     if (u.pathname === "/gbp-mode") {
       if (u.searchParams.has("reset")) gbp = freshGbp();
-      for (const k of ["fail", "failPath", "failMethod", "refresh", "replyState", "loseAnswer"]) if (u.searchParams.has(k)) gbp[k] = u.searchParams.get(k);
+      for (const k of ["fail", "failPath", "failMethod", "refresh", "replyState", "loseAnswer", "hide", "noAccounts"]) if (u.searchParams.has(k)) gbp[k] = u.searchParams.get(k);
       if (u.searchParams.has("expiresIn")) gbp.expiresIn = Number(u.searchParams.get("expiresIn"));
       return res.end("ok");
     }

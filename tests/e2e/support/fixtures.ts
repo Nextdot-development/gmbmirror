@@ -16,7 +16,7 @@ export const NOPLACES_URL = `http://localhost:${process.env.E2E_NOPLACES_PORT}`;
 export const GBP_URL = `http://localhost:${process.env.E2E_GBP_PORT}`;
 
 /** Changes the Business Profile stand-in: a failure mode for paths containing failPath, token lifetime, refresh refusal. */
-export async function gbpMode(opts: { reset?: boolean; fail?: string; failPath?: string; failMethod?: string; refresh?: string; expiresIn?: number; replyState?: string; loseAnswer?: string }) {
+export async function gbpMode(opts: { reset?: boolean; fail?: string; failPath?: string; failMethod?: string; refresh?: string; expiresIn?: number; replyState?: string; loseAnswer?: string; hide?: string; noAccounts?: string }) {
   const q = new URLSearchParams(Object.entries(opts).filter(([k, v]) => k !== "reset" || v).map(([k, v]) => [k, k === "reset" ? "1" : String(v)]));
   expect((await fetch(`${MOCK}/gbp-mode?${q}`)).ok).toBe(true);
 }

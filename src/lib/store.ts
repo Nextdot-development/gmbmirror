@@ -3,8 +3,8 @@ import { cache } from "react";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { env } from "./env";
-import { pgBusinessNames, pgDelete, pgGetMany, pgDeleteAccount, pgGet, pgListUserIds, pgSet, pgUpdate } from "./db-pg";
-import type { Business, GoogleConnection, GrowthState, GuideProgress, PostDraft, ReplyDraft, VisibilityCheck, PlacesHistory } from "./types";
+import { pgLocationSummaries, type SummaryRow, pgDelete, pgGetMany, pgDeleteAccount, pgGet, pgListUserIds, pgSet, pgUpdate } from "./db-pg";
+import type { Business, GoogleConnection, GrowthState, GuideProgress, LocationSummary, PostDraft, ReplyDraft, VisibilityCheck, PlacesHistory } from "./types";
 
 /**
  * One tiny key value layer per user. Demo mode writes a JSON file under .data.
@@ -213,9 +213,22 @@ export const db = {
     await batch.catch(() => undefined);
   },
   /** The business name of each location (one query in Supabase mode). */
-  getBusinessNames: async (userId: string, ids: string[]): Promise<Record<string, string | undefined>> => {
-    if (env.mode() === "supabase") return pgBusinessNames(userId);
-    return Object.fromEntries(await Promise.all(ids.map(async (id) => [id, (await db.getBusiness({ userId, loc: id }))?.name] as const)));
+  /** The switcher's view of each location (names, Google location, account, status), in `ids` order. No tokens. */
+  getLocationSummaries: async (userId: string, ids: string[]): Promise<LocationSummary[]> => {
+    const rows: SummaryRow[] = env.mode() === "supabase" ? await pgLocationSummaries(userId)
+      : await Promise.all(ids.map(async (id) => {
+        const [b, g] = await Promise.all([db.getBusiness({ userId, loc: id }), db.getGoogle({ userId, loc: id })]);
+        return { location_id: id, name: b?.name ?? null, city: b?.location ?? null, g_title: g?.locationTitle ?? null, g_address: g?.locationAddress ?? null,
+          account: g?.accountTitle ?? g?.accountLabel ?? null, account_type: g?.accountType ?? null, location_name: g?.locationName ?? null,
+          needs_reconnect: Boolean(g?.needsReconnect), access_state: g?.access?.state ?? null, has_google: Boolean(g) };
+      }));
+    const by = new Map(rows.map((r) => [r.location_id, r]));
+    return ids.map((id) => {
+      const r = by.get(id);
+      const status: LocationSummary["status"] = !r?.has_google ? "none" : r.needs_reconnect ? "reconnect" : !r.location_name ? "choose" : r.access_state === "lost" ? "lost" : "connected";
+      return { id, status, ...(r?.name ? { name: r.name } : {}), ...(r?.city ? { city: r.city } : {}), ...(r?.g_title ? { googleTitle: r.g_title } : {}),
+        ...(r?.g_address ? { googleAddress: r.g_address } : {}), ...(r?.account ? { account: r.account } : {}), ...(r?.account_type ? { accountType: r.account_type } : {}) };
+    });
   },
   getLocations: async (userId: string): Promise<LocationIndex> => normaliseIndex(await getKey<LocationIndex | null>(userId, "locations", null)),
   /** Saves the location list. "main" counts as removed exactly when `ids` leaves it out. */

@@ -61,7 +61,7 @@ export default async function GooglePage({ searchParams }: { searchParams: Promi
   let google = await db.getGoogle(scope);
   const before = gbpStatus(google);
   // Locations are listed only when one must be chosen, or the owner asked to change it (saves Google requests).
-  const wantLocations = before === "choose_location" || (before === "connected" && sp.change === "1");
+  const wantLocations = before === "choose_location" || ((before === "connected" || before === "location_lost") && sp.change === "1");
   const { locations, truncated, error: locError } = wantLocations ? await fetchLocations(scope) : { locations: [], truncated: false, error: undefined };
   const isLive = live(google);
   // Insights are fetched again at most every 12 hours on page view; the owner can also update them by hand.

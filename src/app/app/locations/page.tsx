@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
 import { requireScope } from "@/lib/ctx";
 import { db, type Scope } from "@/lib/store";
-import { fetchLocations, gbpStatus, live } from "@/lib/gbp";
+import { directorySource, discoverLocations, gbpStatus, live, withGoogle } from "@/lib/gbp";
 import { loadGrowth } from "@/lib/growth-server";
 import { categoryInfo } from "@/lib/business";
-import { addLocationAction, switchLocationAction } from "@/app/actions";
+import { addLocationAction, refreshBusinessesAction, switchLocationAction } from "@/app/actions";
 import { AddGoogleLocationForm, RemoveLocationForm } from "@/components/forms";
 import { CONN_BADGE } from "@/components/GoogleConnection";
 import { fmtDate } from "@/components/bits";
@@ -12,7 +12,7 @@ import { fmtDate } from "@/components/bits";
 export const metadata: Metadata = { title: "Locations" };
 
 type Row = {
-  id: string; active: boolean; name: string; place: string; status: keyof typeof CONN_BADGE | "setup";
+  id: string; active: boolean; name: string; place: string; status: keyof typeof CONN_BADGE | "setup"; google?: string; checkedAt?: string;
   health?: number; audit?: number; rating?: string; scheduled: number; drafts: number; waiting: number; lastCheck?: string;
 };
 
@@ -26,6 +26,7 @@ async function summary(scope: Scope, active: boolean, i: number): Promise<Row> {
   const snap = live(google) && google.profile?.location === google.locationName ? google.profile : undefined;
   return {
     id: scope.loc, active, name: b.name, place: `${b.location} · ${categoryInfo(b.category, b.type).label}`, status: gbpStatus(google),
+    google: google?.locationTitle ? [google.locationTitle, google.accountTitle ?? google.accountLabel].filter(Boolean).join(" · ") : undefined, checkedAt: google?.access?.checkedAt,
     health: view.health?.score, audit: places.profileScores[0]?.score,
     rating: snap?.rating ? `${snap.rating.toFixed(1)} (${snap.reviewCount ?? 0})` : undefined,
     scheduled: posts.filter((p) => p.status === "approved" && p.scheduledAt).length,
@@ -35,20 +36,28 @@ async function summary(scope: Scope, active: boolean, i: number): Promise<Row> {
   };
 }
 
-export default async function Locations({ searchParams }: { searchParams: Promise<{ error?: string; removed?: string }> }) {
+type Search = { error?: string; removed?: string; refresh?: string; checked?: string; lost?: string; new?: string; cut?: string; wait?: string; added?: string; full?: string; unsynced?: string };
+
+export default async function Locations({ searchParams }: { searchParams: Promise<Search> }) {
   const sp = await searchParams;
   const { user, scope } = await requireScope();
   const idx = await db.getLocations(user.id);
   const rows = await Promise.all(idx.ids.map((id, i) => summary({ userId: user.id, loc: id }, id === idx.active, i)));
-  const conn = await db.getGoogle(scope);
-  // Other Business Profile locations on the active location's Google account, not yet added.
-  let addable: { location: string; title: string; address: string }[] = [];
+  // Business Profile locations the connected Google sign-in manages that are not in the app yet (every account and
+  // page, duplicates listed once). The sign-in is the current location's, or another connected location's.
+  const src = await directorySource(user.id, idx.ids, scope.loc);
+  let addable: { location: string; title: string; address: string; account?: string; accountType?: string }[] = [];
   let addError: string | undefined;
-  if (live(conn)) {
-    const { locations, error } = await fetchLocations(scope);
-    addError = error;
-    const taken = new Set((await Promise.all(idx.ids.map((id) => db.getGoogle({ userId: user.id, loc: id })))).map((c) => c?.locationName).filter(Boolean));
-    addable = locations.filter((l) => !taken.has(l.location)).map((l) => ({ location: l.location, title: l.title, address: l.address }));
+  let cut = false;
+  if (src) {
+    try {
+      const { locations, truncated } = await withGoogle(src.scope, src.conn, "locations", discoverLocations);
+      cut = truncated;
+      const taken = new Set((await Promise.all(idx.ids.map((id) => db.getGoogle({ userId: user.id, loc: id })))).map((c) => c?.locationName).filter(Boolean));
+      addable = locations.filter((l) => !taken.has(l.location)).map((l) => ({ location: l.location, title: l.title, address: l.address, account: l.accountName, accountType: l.accountType }));
+    } catch (e) {
+      addError = e instanceof Error ? e.message : "Google could not be reached.";
+    }
   }
   const ready = rows.filter((r) => r.status !== "setup");
   const healthRows = ready.filter((r) => r.health !== undefined);
@@ -62,6 +71,13 @@ export default async function Locations({ searchParams }: { searchParams: Promis
       </header>
       {sp.error === "limit" ? <p role="alert" className="field-error">You can manage up to 25 locations.</p> : null}
       {sp.removed ? <p role="status" className="body-6 font-medium text-ok" data-testid="location-removed">The location was removed. Your other locations were not changed.</p> : null}
+      <RefreshNote sp={sp} />
+      {sp.added ? (
+        <p role="status" className="body-6 font-medium text-ok" data-testid="locations-added">
+          {sp.added === "1" ? "1 location was added." : `${sp.added} locations were added.`} Each has its own reviews, posts, reports and settings.
+          {sp.full ? " The 25-location limit was reached, so the rest were not added." : ""}{sp.unsynced ? ` ${sp.unsynced} could not load their Google details yet; open them to try again.` : ""}
+        </p>
+      ) : null}
 
       <section aria-labelledby="ov-h">
         <h2 id="ov-h" className="sr-only">Account overview</h2>
@@ -80,8 +96,10 @@ export default async function Locations({ searchParams }: { searchParams: Promis
             <div className="min-w-0">
               <p className="title-3 break-words">{r.name} {r.active ? <span className="badge ml-1">Showing now</span> : null}</p>
               <p className="caption-2 text-muted">{r.place}</p>
+              {r.google ? <p className="caption-2 text-muted" data-testid="google-binding">On Google: {r.google}</p> : null}
               <div className="mt-2 flex flex-wrap gap-2">
                 {r.status === "setup" ? <span className="badge badge-warn">Finish setup</span> : <span className={`badge ${CONN_BADGE[r.status].c}`}>Google: {CONN_BADGE[r.status].t}</span>}
+                {r.checkedAt ? <span className="caption-2 text-muted">Access checked {fmtDate(r.checkedAt)}</span> : null}
               </div>
               <p className="caption-2 mt-2 text-muted">
                 {[r.health !== undefined ? `Health ${r.health}/100` : null, r.audit !== undefined ? `Profile audit ${r.audit}/100` : null, r.rating ? `Rating ${r.rating}` : null,
@@ -99,10 +117,22 @@ export default async function Locations({ searchParams }: { searchParams: Promis
       </ul>
 
       <section className="card flex flex-col gap-4" aria-labelledby="add-h">
-        <h2 id="add-h" className="heading-6">Add a location</h2>
+        <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+          <div>
+            <h2 id="add-h" className="heading-6">Add a location</h2>
+            <p className="caption-2 mt-1 text-muted">Every Business Profile account and location your connected Google account can manage.</p>
+          </div>
+          {src ? (
+            <form action={refreshBusinessesAction}>
+              <button type="submit" className="btn btn-secondary btn-sm">Refresh businesses</button>
+            </form>
+          ) : null}
+        </div>
         {addable.length ? <AddGoogleLocationForm options={addable} /> : null}
         {addError ? <p role="alert" className="field-error">{addError}</p> : null}
-        {live(conn) && !addable.length && !addError ? <p className="body-6 text-muted">Every location on your connected Google account is already added.</p> : null}
+        {cut ? <p className="hint">Google returned more locations than can be listed at once; some may be missing here.</p> : null}
+        {src && !addable.length && !addError ? <p className="body-6 text-muted" data-testid="none-to-add">Every location on your connected Google account is already added.</p> : null}
+        {!src ? <p className="body-6 text-muted" data-testid="no-google">Connect Google on any location to list and add the other Business Profile locations you manage.</p> : null}
         <form action={addLocationAction}>
           <button type="submit" className="btn btn-secondary">Add a location by hand</button>
           <p className="hint">You enter its basic details, then connect it to Google.</p>
@@ -118,5 +148,21 @@ function Stat({ label, value }: { label: string; value: string }) {
       <dt className="caption-2 text-muted">{label}</dt>
       <dd className="title-2">{value}</dd>
     </div>
+  );
+}
+
+/** What "Refresh businesses" found, in plain words. */
+function RefreshNote({ sp }: { sp: Search }) {
+  if (sp.refresh === "limit") return <p role="alert" className="field-error">Businesses were refreshed several times just now. Try again in about {sp.wait ?? "10"} minutes.</p>;
+  if (sp.refresh === "error") return <p role="alert" className="field-error" data-testid="refresh-result">Google could not list your businesses just now, so nothing was changed. Try again in a few minutes.</p>;
+  if (sp.refresh !== "done") return null;
+  const lost = Number(sp.lost ?? 0), fresh = Number(sp.new ?? 0);
+  return (
+    <p role="status" className={`body-6 font-medium ${lost ? "text-bad" : "text-ok"}`} data-testid="refresh-result">
+      Businesses refreshed from Google.{" "}
+      {lost ? `${lost} location${lost === 1 ? " is" : "s are"} no longer accessible with your Google account: nothing will be published there, and no other location was chosen in its place.` : "Every connected location is still accessible."}
+      {fresh ? ` ${fresh} more location${fresh === 1 ? " is" : "s are"} available to add below.` : ""}
+      {sp.cut ? " Google's list was cut short, so locations not in it were not marked." : ""}
+    </p>
   );
 }

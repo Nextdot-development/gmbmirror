@@ -12,9 +12,8 @@ export const metadata = { robots: { index: false, follow: false } };
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await requireUser();
   const idx = await locationsOf(user.id);
-  // Names come from each location's own business details (one query); a location still in onboarding is shown as new.
-  const names = idx.ids.length > 1 ? await db.getBusinessNames(user.id, idx.ids) : {};
-  const locations = idx.ids.map((id, i) => ({ id, name: names[id] ?? `New location ${i + 1}` }));
+  // Each location's name, Google location, account and status (one query, no tokens); one still in onboarding is new.
+  const locations = (await db.getLocationSummaries(user.id, idx.ids)).map((l, i) => ({ ...l, name: l.name ?? `New location ${i + 1}` }));
   return (
     <div className="min-h-screen md:grid md:grid-cols-[232px_minmax(0,1fr)]">
       <aside className="flex flex-col gap-3 border-b border-line bg-surface px-4 py-3 md:sticky md:top-0 md:h-screen md:gap-6 md:border-b-0 md:border-r md:px-3 md:py-5">
@@ -22,7 +21,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           {/* The brand leads to the public home page; "Dashboard" in the menu leads to /app. */}
           <Logo href="/" height={28} />
         </div>
-        {locations.length > 1 ? <LocationSwitcher locations={locations} active={idx.active} /> : null}
+        <LocationSwitcher locations={locations} active={idx.active} />
         <AppNav />
         <div className="mt-auto hidden flex-col items-start gap-1 border-t border-line px-2 pt-4 md:flex">
           <p className="caption-5 w-full truncate text-muted" title={user.email}>{user.email}</p>

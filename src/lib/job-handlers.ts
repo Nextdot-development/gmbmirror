@@ -38,7 +38,7 @@ async function publishFor(scope: Scope, job: Job): Promise<JobOutcome> {
   if (p.status === "posted" && p.publishedAt && Date.parse(p.publishedAt) >= Date.parse(job.createdAt)) return { status: "succeeded", message: "Already published." };
   if (p.status !== "approved" || p.scheduledAt !== job.payload.scheduledAt) return { status: "cancelled", message: "The post changed after it was scheduled." };
   // From the second attempt on, an earlier attempt may have reached Google without its answer arriving: check first.
-  const r = await publishPost(scope, p, job.attempts > 1 ? { recoverSince: job.createdAt } : {});
+  const r = await publishPost(scope, p, { ...(job.attempts > 1 ? { recoverSince: job.createdAt } : {}), ...(job.payload.target ? { target: job.payload.target } : {}) });
   // Saved as one atomic step on the latest list, so an edit the owner made to another post meanwhile is kept.
   const setPost = (change: (cur: PostDraft) => PostDraft) =>
     db.updateLocal<PostDraft[]>(scope, "posts", [], (list) => (list.some((x) => x.id === p.id) ? list.map((x) => (x.id === p.id ? change(x) : x)) : undefined));

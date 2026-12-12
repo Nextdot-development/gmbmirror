@@ -16,7 +16,7 @@ import { buildMonthlyReport } from "@/lib/reports";
 import { loadGrowth } from "@/lib/growth-server";
 import { medicalWarnings } from "@/lib/medical";
 import { revokeGoogle, sameGrant } from "@/lib/google";
-import { fetchLocations, findReview, live, locationFields, refreshInsights, syncBusinessFromGoogle, withGoogle } from "@/lib/gbp";
+import { directorySource, discoverLocations, fetchLocations, findReview, live, locationFields, refreshDirectory, refreshInsights, syncBusinessFromGoogle, withGoogle } from "@/lib/gbp";
 import { REPLY_MAX_BYTES, updateReply } from "@/lib/gbp-api";
 import { publishPost, scheduleKey, schedulePrefix } from "@/lib/post-publish";
 import { cancelJobs, cancelLocationJobs, cancelMatching, enqueue } from "@/lib/jobs";
@@ -27,6 +27,7 @@ import { clearShared, clientIp, LIMITS, peekShared, refundShared, takeShared, wa
 import { recognisedDevice, rememberDevice } from "@/lib/device";
 import { AUDIT_ITEMS, CATEGORIES, categoryInfo, CHATGPT_PREPARE } from "@/lib/business";
 import { defaultCategory, forgetGoogleValues } from "@/lib/business-sync";
+import type { GbpLocation } from "@/lib/gbp-api";
 import type { Business, GoogleConnection, GoogleVerdict, GridScan, MonthlyReport, PostDraft, ReplyDraft, ReplyHistoryEntry } from "@/lib/types";
 import { metricsForHistory } from "@/lib/competition";
 import { historyFor, tagHistory } from "@/lib/listing-history";
@@ -618,35 +619,67 @@ export async function removeLocationAction(_: FormState, fd: FormData): Promise<
 }
 
 /**
- * Adds another Business Profile location from the Google account connected to the current location. The new app
- * location shares that Google sign-in, gets its own location binding, and its details come from Google.
+ * "Refresh businesses": asks Google again which accounts and locations this sign-in can manage, and marks any
+ * location Google no longer lists. Nothing is published, re-linked or chosen automatically.
+ */
+export async function refreshBusinessesAction() {
+  const { user } = await requireScope();
+  const rl = await takeShared(`gbp-directory:${user.id}`, LIMITS.gbpDirectoryPerUser);
+  if (!rl.ok) redirect(`/app/locations?refresh=limit&wait=${Math.ceil(rl.retryAfterSec / 60)}`);
+  const idx = await db.getLocations(user.id);
+  const r = await refreshDirectory(user.id, idx.ids);
+  revalidatePath("/app", "layout");
+  const q = new URLSearchParams({ refresh: r.error ? "error" : "done", checked: String(r.checked), lost: String(r.lost.length), new: String(r.available.length), ...(r.truncated ? { cut: "1" } : {}) });
+  redirect(`/app/locations?${q}`);
+}
+
+/**
+ * Adds one or more Business Profile locations the connected Google sign-in manages. Each becomes its own app
+ * location with its own data and its own binding (Google account and location), sharing that sign-in. Every chosen
+ * location is checked against Google's current list on the server; anything the browser sends that Google does not
+ * list for this sign-in is refused.
  */
 export async function addGoogleLocationAction(_: FormState, fd: FormData): Promise<FormState> {
   const { user, scope } = await requireScope();
-  const conn = await db.getGoogle(scope);
-  const b = await db.getBusiness(scope);
-  if (!live(conn) || !b) return { error: "Connect Google and choose a location first." };
   const idx = await db.getLocations(user.id);
-  if (idx.ids.length >= MAX_LOCATIONS) return { error: `You can manage up to ${MAX_LOCATIONS} locations.` };
-  const { locations, error } = await fetchLocations(scope);
-  if (error) return { error };
-  const pick = locations.find((l) => l.location === String(fd.get("location") ?? ""));
-  if (!pick) return { error: "That location is not on your connected Google account. Reload the page and choose again." };
-  // Never two app locations for one Business Profile location: their reviews and posts would be the same.
-  for (const other of idx.ids) {
-    const c = await db.getGoogle({ userId: user.id, loc: other });
-    if (c?.locationName === pick.location) return { error: "That location is already in your account." };
+  const src = await directorySource(user.id, idx.ids, scope.loc);
+  if (!src) return { error: "Connect Google and choose a location first." };
+  const wanted = [...new Set(fd.getAll("location").map(String))].filter(Boolean);
+  if (!wanted.length) return { error: "Choose at least one location to add." };
+  let listing: GbpLocation[];
+  try {
+    listing = (await withGoogle(src.scope, src.conn, "locations", discoverLocations)).locations;
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "Google could not be reached. Try again." };
   }
-  const id = randomUUID().replace(/-/g, "").slice(0, 10);
-  const next: Scope = { userId: user.id, loc: id };
-  // The location is added to the list first: with the database a location must exist before data is saved to it.
-  await db.updateLocations(user.id, (cur) => ({ active: id, ids: [...cur.ids, id] }));
-  await db.saveBusiness(next, { name: pick.title, website: "", location: pick.city || b.location, type: b.type, category: defaultCategory(b.type), language: b.language ?? "en",
-    audit: {}, sources: { name: "google" }, createdAt: new Date().toISOString() });
-  await db.saveGoogle(next, { email: conn.email, accountLabel: conn.accountLabel, tokens: conn.tokens, scopes: conn.scopes, connectedAt: new Date().toISOString(), ...locationFields(pick) });
-  const sync = await syncBusinessFromGoogle(next);
+  const picks = wanted.map((w) => listing.find((l) => l.location === w));
+  if (picks.some((p) => !p)) return { error: "A chosen location is not on your connected Google account. Reload the page and choose again." };
+  // Never two app locations for one Business Profile location: their reviews and posts would be the same.
+  const taken = new Set((await Promise.all(idx.ids.map((id) => db.getGoogle({ userId: user.id, loc: id })))).map((c) => c?.locationName).filter(Boolean));
+  const fresh = (picks as GbpLocation[]).filter((p) => !taken.has(p.location));
+  if (!fresh.length) return { error: wanted.length === 1 ? "That location is already in your account." : "Those locations are already in your account." };
+  const b = await db.getBusiness(src.scope);
+  const added: string[] = [];
+  let full = false, unsynced = 0;
+  for (const pick of fresh) {
+    const id = randomUUID().replace(/-/g, "").slice(0, 10);
+    // The limit is checked in the same atomic step that adds the location.
+    let ok = false;
+    await db.updateLocations(user.id, (cur) => (cur.ids.length >= MAX_LOCATIONS ? undefined : ((ok = true), { active: fresh.length === 1 ? id : cur.active, ids: [...cur.ids, id] })));
+    if (!ok) {
+      full = true;
+      break;
+    }
+    const next: Scope = { userId: user.id, loc: id };
+    await db.saveBusiness(next, { name: pick.title, website: "", location: pick.city || b?.location || "", type: b?.type ?? "general", category: defaultCategory(b?.type ?? "general"), language: b?.language ?? "en",
+      audit: {}, sources: { name: "google" }, createdAt: new Date().toISOString() });
+    await db.saveGoogle(next, { email: src.conn.email, accountLabel: src.conn.accountLabel, tokens: src.conn.tokens, scopes: src.conn.scopes, connectedAt: new Date().toISOString(), ...locationFields(pick) });
+    if ((await syncBusinessFromGoogle(next)).error) unsynced++;
+    added.push(id);
+  }
   revalidatePath("/app", "layout");
-  redirect(`/app?added=${sync.error ? "unsynced" : "1"}`);
+  if (added.length === 1 && !full) redirect(`/app?added=${unsynced ? "unsynced" : "1"}`);
+  redirect(`/app/locations?added=${added.length}${full ? "&full=1" : ""}${unsynced ? `&unsynced=${unsynced}` : ""}`);
 }
 
 /* ---------------- Reviews ---------------- */
@@ -873,7 +906,10 @@ async function postItem(fd: FormData): Promise<FormState> {
     p.publishError = undefined;
     // A future time puts the post in the publishing queue; a time already passed is never published silently.
     if (p.scheduledAt && Date.parse(p.scheduledAt) > Date.now()) {
-      await enqueue(user.id, { kind: "publish_post", loc: scope.loc, key: scheduleKey(scope.loc, p), runAt: new Date(p.scheduledAt), payload: { postId: p.id, scheduledAt: p.scheduledAt } });
+      // The Google location it is scheduled for travels with the job: re-linking this business later never redirects it.
+      const g = await db.getGoogle(scope);
+      const target = live(g) ? `${g.accountName}/${g.locationName}` : "";
+      await enqueue(user.id, { kind: "publish_post", loc: scope.loc, key: scheduleKey(scope.loc, p), runAt: new Date(p.scheduledAt), payload: { postId: p.id, scheduledAt: p.scheduledAt, ...(target ? { target } : {}) } });
     } else if (p.scheduledAt) {
       p.publishError = "The scheduled time has passed. Publish it now, or edit it to choose a new time.";
     }

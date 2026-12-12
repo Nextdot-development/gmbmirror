@@ -65,10 +65,11 @@ export default async function Reviews({ searchParams }: { searchParams: Promise<
             These reviews are examples so you can try the flow. Nothing here is published.{" "}
             {status === "reconnect" ? "Reconnect Google on the Google profile page to see your real reviews." :
               status === "choose_location" ? "Choose your business location on the Google profile page to see your real reviews." :
+              status === "location_lost" ? "Your Google account can no longer manage this business location. Check its access, then refresh it on the Locations page." :
               status === "not_connected" ? "Connect Google on the Google profile page to see your real reviews." :
               "Your real Google reviews will appear here once the Google Business Profile connection is switched on."}
           </p>
-          {status === "reconnect" || status === "choose_location" || status === "not_connected" ? (
+          {status === "reconnect" || status === "choose_location" || status === "not_connected" || status === "location_lost" ? (
             <Link href="/app/google-profile" className="btn btn-secondary btn-sm mt-3">Open Google profile</Link>
           ) : null}
         </div>

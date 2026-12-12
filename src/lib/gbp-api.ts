@@ -142,11 +142,18 @@ async function call<T>(token: string, url: string, init: RequestInit = {}): Prom
 
 export type GbpAccount = { name: string; accountName: string; type?: string; role?: string; verificationState?: string };
 
-/** Every account the signed-in Google user can use (Google pages these 20 at a time). */
-export async function listAccounts(token: string, maxPages = 10): Promise<GbpAccount[]> {
-  const out: GbpAccount[] = [];
+/**
+ * Every account the signed-in Google user can use (Google pages these 20 at a time): PERSONAL, ORGANIZATION,
+ * LOCATION_GROUP and USER_GROUP alike. The array's `truncated` is true when the page limit stopped it early.
+ */
+export async function listAccounts(token: string, maxPages = 10): Promise<GbpAccount[] & { truncated?: boolean }> {
+  const out: GbpAccount[] & { truncated?: boolean } = [];
   let pageToken = "";
-  for (let i = 0; i < maxPages; i++) {
+  for (let i = 0; ; i++) {
+    if (i === maxPages) {
+      out.truncated = true;
+      break;
+    }
     const q = new URLSearchParams({ pageSize: "20" });
     if (pageToken) q.set("pageToken", pageToken);
     const j = await call<{ accounts?: GbpAccount[]; nextPageToken?: string }>(token, `${googleBase("accounts")}/v1/accounts?${q}`);
@@ -198,6 +205,8 @@ export type GbpLocation = {
   address: string;
   placeId?: string;
   accountName?: string;
+  /** PERSONAL, ORGANIZATION, LOCATION_GROUP or USER_GROUP: the type of the account it was listed under. */
+  accountType?: string;
   /** The town or city from the address, when Google gives one. */
   city?: string;
 };
@@ -223,7 +232,7 @@ export async function listLocations(token: string, accounts: GbpAccount[], maxPa
       const j = await call<{ locations?: RawLocation[]; nextPageToken?: string }>(token, `${googleBase("info")}/v1/${a.name}/locations?${q}`);
       for (const l of j.locations ?? []) {
         if (seen.has(l.name)) continue;
-        seen.set(l.name, { account: a.name, accountName: a.accountName, location: l.name, title: l.title || l.name, address: formatAddress(l.storefrontAddress), placeId: l.metadata?.placeId, city: l.storefrontAddress?.locality });
+        seen.set(l.name, { account: a.name, accountName: a.accountName, accountType: a.type, location: l.name, title: l.title || l.name, address: formatAddress(l.storefrontAddress), placeId: l.metadata?.placeId, city: l.storefrontAddress?.locality });
       }
       if (!j.nextPageToken) break;
       pageToken = j.nextPageToken;
@@ -252,6 +261,11 @@ export type GbpProfile = {
 };
 
 const PROFILE_MASK = "name,title,storefrontAddress,phoneNumbers,categories,websiteUri,regularHours,profile,openInfo,metadata";
+
+/** Whether this sign-in can still read the location (the smallest possible read: its name only). */
+export async function checkLocation(token: string, location: string): Promise<void> {
+  await call<RawLocation>(token, `${googleBase("info")}/v1/${location}?${new URLSearchParams({ readMask: "name" })}`);
+}
 
 /** The selected location's profile, as Google has it now. */
 export async function getProfile(token: string, location: string): Promise<GbpProfile> {

@@ -14,8 +14,10 @@ async function addLocation(page: Page, name: string) {
   await page.getByRole("link", { name: "Skip for now" }).click();
   await page.waitForURL(/\/app$/);
 }
+const switcher = (page: Page) => page.getByTestId("location-switcher");
 const switchTo = async (page: Page, name: string) => {
-  await page.locator("#loc-switch").selectOption({ label: name });
+  await switcher(page).locator("summary").click();
+  await submit(page, switcher(page).locator("button[data-loc]").filter({ has: page.locator("span.body-5", { hasText: new RegExp(`^${name}$`) }) }));
   await page.waitForURL(/\/app$/);
   await expect(page.locator("main h1")).toHaveText(name);
 };
@@ -23,7 +25,7 @@ const switchTo = async (page: Page, name: string) => {
 test("a second location has its own details, posts and settings; switching never mixes them", async ({ page, account }) => {
   await addLocation(page, "Zentrix Cuttack");
   await expect(page.locator("main h1")).toHaveText("Zentrix Cuttack");
-  await expect(page.locator("#loc-switch option")).toHaveText(["Zentrix Skin Clinic", "Zentrix Cuttack"]);
+  await expect(switcher(page).locator("button[data-loc] span.body-5")).toHaveText(["Zentrix Skin Clinic", "Zentrix Cuttack (showing now)"]);
   const idx = account.data().locations;
   expect(idx.ids).toHaveLength(2);
   const loc = idx.ids[1];
@@ -96,8 +98,8 @@ test.describe("with Google Business Profile", () => {
     await connectGoogle(page);
     await page.goto("/app/locations");
     const add = page.getByRole("group", { name: "Other locations on your connected Google account" });
-    await expect(add.getByRole("radio")).toHaveCount(3); // Saheed Nagar is already in the account
-    await add.getByRole("radio", { name: /Patia/ }).check();
+    await expect(add.getByRole("checkbox", { name: /Zentrix|Glow/ })).toHaveCount(3); // Saheed Nagar is already in the account
+    await add.getByRole("checkbox", { name: /Patia/ }).check();
     await submit(page, "Add this location");
     await page.waitForURL(/\/app\?added=1$/);
     await expect(page.locator("main h1")).toHaveText("Zentrix Skin Clinic, Patia");
@@ -110,15 +112,14 @@ test.describe("with Google Business Profile", () => {
     expect((await gbpCalls()).calls.some((c) => c.path === "/v4/v4/accounts/100/locations/1002/reviews")).toBe(true);
     // Adding it again is refused.
     await page.goto("/app/locations");
-    await expect(page.getByRole("group", { name: "Other locations on your connected Google account" }).getByRole("radio", { name: /Patia/ })).toHaveCount(0);
+    await expect(page.getByRole("group", { name: "Other locations on your connected Google account" }).getByRole("checkbox", { name: /Patia/ })).toHaveCount(0);
 
     // Disconnecting one location keeps the shared Google access for the other.
     await page.goto("/app/settings");
     await submit(page, "Disconnect and delete stored tokens");
     await expect(page.getByRole("status")).toContainText("Your other locations still use this Google account");
     expect((await gbpCalls()).revoked).toBe(0);
-    await page.locator("#loc-switch").selectOption({ label: "Zentrix Skin Clinic" });
-    await page.waitForURL(/\/app$/);
+    await switchTo(page, "Zentrix Skin Clinic");
     await expect(page.locator("header .badge")).toHaveText("Google connected");
     const before = (await gbpCalls()).calls.filter((c) => c.path === "/v4/v4/accounts/100/locations/1001/reviews").length;
     await page.goto("/app/reviews");

@@ -28,6 +28,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     reconnect: { t: "Google: reconnect needed", c: "badge-bad" },
     not_enabled: { t: "Google connected, not switched on yet", c: "badge-warn" },
     choose_location: { t: "Google connected: choose a location", c: "badge-warn" },
+    location_lost: { t: "Google: location no longer accessible", c: "badge-bad" },
     connected: { t: "Google connected", c: "badge-ok" },
   } as const)[gbpStatus(google)];
   const gs = gbpStatus(google);
@@ -35,6 +36,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const connectCta = gs === "not_connected" ? { text: "Connect your Google Business Profile to bring in your reviews, posts and profile details.", href: "/app/onboarding/connect", label: "Connect Google" }
     : gs === "reconnect" ? { text: "Your Google sign-in has expired. Reconnect to keep your reviews and profile up to date.", href: "/app/settings#google", label: "Reconnect Google" }
     : gs === "choose_location" ? { text: "Choose which business location to manage.", href: "/app/onboarding/connect", label: "Choose location" }
+    : gs === "location_lost" ? { text: "Your Google account can no longer manage this business location, so nothing is published to it. Check access in Google Business Profile, then refresh, or choose another location.", href: "/app/locations", label: "Check locations" }
     : null;
 
   return (

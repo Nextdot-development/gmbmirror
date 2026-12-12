@@ -1,6 +1,6 @@
 import "server-only";
 import { db, type Scope } from "./store";
-import { live, withGoogle } from "./gbp";
+import { live, verifyAccess, withGoogle } from "./gbp";
 import { createPost, GbpError, listPosts, updatePost, type GbpPost } from "./gbp-api";
 import { LIMITS, takeShared } from "./ratelimit";
 import type { PostDraft } from "./types";
@@ -15,14 +15,27 @@ export type PublishResult =
  * Shared by the Publish button and the scheduled publishing queue. A post is marked posted only after Google
  * accepted it. The caller saves the post list.
  */
-export async function publishPost(scope: Scope, p: PostDraft, opts: { recoverSince?: string } = {}): Promise<PublishResult> {
+export async function publishPost(scope: Scope, p: PostDraft, opts: { recoverSince?: string; target?: string } = {}): Promise<PublishResult> {
   const conn = await db.getGoogle(scope);
   const target = live(conn) ? `${conn.accountName}/${conn.locationName}` : "";
   if (p.status !== "approved") return { ok: false, kind: "invalid", reason: "Approve the post before publishing it." };
+  if (conn?.access?.state === "lost") return { ok: false, kind: "invalid", reason: "Your Google account can no longer manage this business location, so nothing was published. Check its access in Google Business Profile, then use Refresh businesses." };
   if (!live(conn)) return { ok: false, kind: "wait", reason: "Publishing turns on after you connect Google and choose your business location." };
   if (p.kind !== "STANDARD" && !p.event) return { ok: false, kind: "invalid", reason: "This post has no event details. Delete it and create it again with a title and dates." };
   if (p.googleName && p.publishedTo !== target) return { ok: false, kind: "invalid", reason: "This post was published to a different Google location. Switch back to that location to update it." };
+  // A scheduled post keeps the Google location it was scheduled for: if this business was linked to another one
+  // since, it is not published anywhere.
+  if (opts.target && opts.target !== target) return { ok: false, kind: "invalid", reason: "This post was scheduled for a different Google location than the one this business is linked to now, so it was not published. Schedule it again if it should go here." };
   if (!(await takeShared(`gbp-edit:${conn.locationName}`, LIMITS.gbpEditsPerLocation)).ok) return { ok: false, kind: "retry", reason: "Google allows only a few changes a minute for one business. Trying again shortly." };
+  try {
+    const access = await verifyAccess(scope, conn);
+    if (!access.ok) return { ok: false, kind: "invalid", reason: access.reason };
+  } catch (e) {
+    const err = e instanceof GbpError ? e : undefined;
+    const reason = e instanceof Error ? e.message : "Google could not be reached.";
+    if (err && ["reconnect", "scope"].includes(err.kind)) return { ok: false, kind: "wait", reason };
+    return { ok: false, kind: err && ["quota", "unavailable", "network"].includes(err.kind) ? "retry" : "invalid", reason };
+  }
   const b = await db.getBusiness(scope);
   const lang = b?.language === "hi" ? "hi" : "en";
   try {

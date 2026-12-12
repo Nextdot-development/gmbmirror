@@ -169,7 +169,7 @@ test("Row Level Security: the public key reads only its own non-sensitive rows, 
 
 test("batched reads: pgGetMany returns exactly the asked records of one user, never another user's or location's; names in one query", async () => {
   const { db } = store;
-  const { pgGetMany, pgBusinessNames } = await import("@/lib/db-pg");
+  const { pgGetMany } = await import("@/lib/db-pg");
   const a = await authUser(t.admin, "batch-a@example.test"), b = await authUser(t.admin, "batch-b@example.test");
   await db.saveBusiness({ userId: a, loc: "main" }, biz("A main"));
   await db.updateLocations(a, (idx) => ({ active: "main", ids: [...idx.ids, "x2"] }));
@@ -182,7 +182,11 @@ test("batched reads: pgGetMany returns exactly the asked records of one user, ne
   assert.equal((got.business as { name: string }).name, "A main");
   assert.equal((got["loc:x2:posts"] as { text: string }[])[0].text, "second location post");
   assert.deepEqual(await pgGetMany(b, ["business", "loc:x2:business", "google"]), { business: (await db.getBusiness({ userId: b, loc: "main" }))! });
-  assert.deepEqual(await pgBusinessNames(a), { main: "A main", x2: "A second" });
+  // The switcher's summaries: both locations' names and Google status in one query, never the tokens, never user b's.
+  const sums = await db.getLocationSummaries(a, ["main", "x2"]);
+  assert.deepEqual(sums.map((x) => [x.id, x.name, x.status]), [["main", "A main", "choose"], ["x2", "A second", "none"]]);
+  assert.ok(!JSON.stringify(sums).includes("iv.tag.enc"), "no token in a summary");
+  assert.deepEqual((await db.getLocationSummaries(b, ["main"])).map((x) => x.name), ["B main"]);
   // Outside a page render, preload does nothing and reads always go to the database.
   await db.preload({ userId: a, loc: "main" }, ["business"]);
   await t.admin.query("update public.location_records set value = jsonb_set(value, '{name}', '\"A renamed\"') where user_id = $1 and location_id = 'main' and key = 'business'", [a]);

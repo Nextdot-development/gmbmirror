@@ -487,21 +487,56 @@ export function InsightItem({ index, insight }: { index: number; insight: Insigh
 }
 
 /** Adds another location from the connected Google account. Only locations not already in the account are offered. */
-export function AddGoogleLocationForm({ options }: { options: { location: string; title: string; address: string }[] }) {
+const ACCOUNT_TYPES: Record<string, string> = { PERSONAL: "Personal", ORGANIZATION: "Organization", LOCATION_GROUP: "Location group", USER_GROUP: "User group" };
+
+/**
+ * Locations page: the Business Profile locations the connected Google account manages and that are not added yet,
+ * grouped by account. Several can be added at once; the server checks each one against Google's list again.
+ */
+export function AddGoogleLocationForm({ options }: { options: { location: string; title: string; address: string; account?: string; accountType?: string }[] }) {
   const [s, action] = useActionState(addGoogleLocationAction, init);
+  const [q, setQ] = useState("");
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const needle = q.trim().toLowerCase();
+  const shown = options.filter((o) => !needle || [o.title, o.address, o.account].some((x) => x?.toLowerCase().includes(needle)));
+  const groups = new Map<string, typeof options>();
+  for (const o of shown) {
+    const key = o.account ? `${o.account}${o.accountType && ACCOUNT_TYPES[o.accountType] ? ` · ${ACCOUNT_TYPES[o.accountType]}` : ""}` : "Google Business Profile";
+    groups.set(key, [...(groups.get(key) ?? []), o]);
+  }
+  const toggle = (loc: string, on: boolean) => setPicked((cur) => { const n = new Set(cur); if (on) n.add(loc); else n.delete(loc); return n; });
+  const allShown = shown.length > 0 && shown.every((o) => picked.has(o.location));
   return (
-    <form action={action} className="flex flex-col gap-3">
-      <fieldset className="flex flex-col gap-2">
+    <form action={action} className="flex flex-col gap-3" data-testid="add-google-locations">
+      {options.length > 6 ? (
+        <div>
+          <label htmlFor="add-search" className="label">Search</label>
+          <input id="add-search" type="search" className="field" placeholder="Name, address or account" value={q} onChange={(e) => setQ(e.target.value)} autoComplete="off" />
+        </div>
+      ) : null}
+      <fieldset className="flex flex-col gap-3">
         <legend className="label">Other locations on your connected Google account</legend>
-        {options.map((o) => (
-          <label key={o.location} className="inset flex cursor-pointer items-start gap-3">
-            <input type="radio" name="location" value={o.location} required className="mt-1 shrink-0" />
-            <span className="min-w-0"><span className="body-5 block break-words">{o.title}</span>{o.address ? <span className="caption-2 block break-words text-muted">{o.address}</span> : null}</span>
+        {options.length > 1 ? (
+          <label className="caption-1 flex cursor-pointer items-center gap-2">
+            <input type="checkbox" checked={allShown} onChange={(e) => setPicked((cur) => { const n = new Set(cur); for (const o of shown) { if (e.target.checked) n.add(o.location); else n.delete(o.location); } return n; })} />
+            Select all{needle ? " shown" : ""}
           </label>
+        ) : null}
+        {[...groups.entries()].map(([account, items]) => (
+          <div key={account} className="flex flex-col gap-2" role="group" aria-label={account}>
+            <p className="caption-5 text-muted">{account}</p>
+            {items.map((o) => (
+              <label key={o.location} className="inset flex cursor-pointer items-start gap-3">
+                <input type="checkbox" name="location" value={o.location} checked={picked.has(o.location)} onChange={(e) => toggle(o.location, e.target.checked)} className="mt-1 shrink-0" />
+                <span className="min-w-0"><span className="body-5 block break-words">{o.title}</span>{o.address ? <span className="caption-2 block break-words text-muted">{o.address}</span> : null}</span>
+              </label>
+            ))}
+          </div>
         ))}
+        {needle && !shown.length ? <p className="caption-2 text-muted">No location matches “{q}”.</p> : null}
       </fieldset>
       <Msg state={s} />
-      <div><SubmitButton pending="Adding">Add this location</SubmitButton></div>
+      <div><SubmitButton pending="Adding">{picked.size > 1 ? `Add ${picked.size} locations` : "Add this location"}</SubmitButton></div>
     </form>
   );
 }

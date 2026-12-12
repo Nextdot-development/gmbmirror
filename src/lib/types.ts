@@ -94,6 +94,15 @@ export type GoogleConnection = {
   email: string;
   /** The Business Profile account's name (for a personal account, the owner's name), to show what is connected. */
   accountLabel?: string;
+  /** The Business Profile account the chosen location is listed under: its name and type (PERSONAL, LOCATION_GROUP, ...). */
+  accountTitle?: string;
+  accountType?: string;
+  /**
+   * The last check that this Google sign-in can still manage the chosen location ("Refresh businesses", or the check
+   * before publishing). "lost": Google no longer lists it; nothing is published there and no other location is
+   * chosen in its place until the owner decides.
+   */
+  access?: { state: "ok" | "lost"; checkedAt: string };
   /** AES-GCM encrypted JSON of tokens. */
   tokens: string;
   accountName?: string;
@@ -336,4 +345,17 @@ export type MonthlyReport = {
   /** Claude's short summary of the sections; missing when it could not be written. */
   summary?: string;
   summaryError?: string;
+};
+
+/** What the location switcher shows for one app location: names and Google status only, never tokens. */
+export type LocationSummary = {
+  id: string;
+  name?: string;
+  city?: string;
+  googleTitle?: string;
+  googleAddress?: string;
+  /** The Business Profile account it is listed under, and that account's type. */
+  account?: string;
+  accountType?: string;
+  status: "none" | "connected" | "reconnect" | "choose" | "lost";
 };
