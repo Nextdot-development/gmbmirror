@@ -111,7 +111,7 @@ test("profile: one location read with a read mask; missing fields stay missing",
     regularHours: { periods: [{}] }, openInfo: { status: "OPEN" }, metadata: { placeId: "ChIJa", hasVoiceOfMerchant: true, mapsUri: "https://maps.google.com/?cid=1" } });
   const p = await getProfile("t", "locations/1");
   assert.equal(sent[0].url.pathname, "/v1/locations/1");
-  assert.match(sent[0].url.searchParams.get("readMask")!, /^name,title,storefrontAddress,phoneNumbers,categories,websiteUri,regularHours,profile,openInfo,metadata$/);
+  assert.match(sent[0].url.searchParams.get("readMask")!, /^name,title,storefrontAddress,phoneNumbers,categories,websiteUri,regularHours,profile,openInfo,metadata,latlng,serviceArea$/);
   assert.deepEqual([p.title, p.phone, p.category, p.hasHours, p.openStatus, p.verified, p.website, p.description], ["Clinic A", "020 1234", "Dermatologist", true, "OPEN", true, undefined, undefined]);
 });
 

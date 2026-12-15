@@ -4,7 +4,7 @@ import { db, type Scope } from "./store";
 import { historyFor } from "./listing-history";
 import { categoryQuery } from "./places";
 import { checkScore } from "./visibility";
-import { gridSize, leaderMovement, previousOf } from "./grid";
+import { averagePosition, failedCount, foundCount, gridRange, gridSize, leaderMovement, measuredCount, previousOf, sameSeries, seriesKey } from "./grid";
 import { loadGrowth } from "./growth-server";
 import { currentRecommendations } from "./growth";
 import { writeReportSummary } from "./ai";
@@ -67,32 +67,21 @@ export async function buildMonthlyReport(scope: Scope, month: string, trigger: "
   // Rankings
   const scans = places.scans.filter((s) => inMonth(s.at, month));
   if (scans.length) {
-    // One line per series (phrase, spacing and grid size): only like-for-like scans are compared.
-    const byKw = new Map<string, typeof scans>();
-    for (const s of scans) {
-      const k = `${s.keyword.trim().toLowerCase()}|${s.radiusKm}|${gridSize(s)}`;
-      byKw.set(k, [...(byKw.get(k) ?? []), s]);
-    }
-    const avg = (r: (number | null)[]) => {
-      const found = r.filter((x): x is number => x !== null);
-      return found.length ? Math.round((found.reduce((n, x) => n + x, 0) / found.length) * 10) / 10 : null;
-    };
-    sections.push({ title: "Local rankings (estimate)", available: true, lines: [...byKw.values()].map((list) => {
-      const sorted = [...list].sort((x, y) => x.at.localeCompare(y.at));
-      const last = sorted[sorted.length - 1];
-      const kw = `${last.keyword}" (${last.radiusKm} km, ${gridSize(last)} x ${gridSize(last)} grid)`;
-      const a = avg(sorted[0].ranks), z = avg(sorted[sorted.length - 1].ranks);
-      const found = sorted[sorted.length - 1].ranks.filter((x) => x !== null).length;
-      return `"${kw}: found at ${found} of ${sorted[sorted.length - 1].ranks.length} points, average position ${z ?? "not found"}${sorted.length > 1 && a !== null && z !== null ? ` (was ${a})` : ""}.`;
-    }).concat(scans.flatMap((s, i) => {
-      // Competitor movement for the latest scan of each series this month, against the scan before it.
-      if (scans.findIndex((x) => `${x.keyword.trim().toLowerCase()}|${x.radiusKm}|${gridSize(x)}` === `${s.keyword.trim().toLowerCase()}|${s.radiusKm}|${gridSize(s)}`) !== i) return [];
-      const mv = leaderMovement(s, previousOf(places.scans, s));
-      if (!mv) return [];
-      const up = mv.moves.filter((m) => m.change === "up").length, down = mv.moves.filter((m) => m.change === "down").length, fresh = mv.moves.filter((m) => m.change === "new").length;
-      return [`"${s.keyword}" competitors since the scan before: ${up} gained top-3 points, ${down} lost them, ${fresh} new among the leading ${mv.moves.length}.`];
-    })), reason: "Positions are estimates from Google Places searches around your business, not Google Business Profile data." });
-  } else sections.push(missing("Local rankings (estimate)", "No rank scan was run this month."));
+    // One line per series: only scans of the same phrase and area, answered by the same API, belong together.
+    const series = new Map<string, typeof scans>();
+    for (const s of [...scans].sort((x, y) => y.at.localeCompare(x.at))) series.set(seriesKey(s), [...(series.get(seriesKey(s)) ?? []), s]);
+    sections.push({ title: "Local visibility (estimate)", available: true, lines: [...series.values()].flatMap((list) => {
+      // Newest first. The first scan of the month that can fairly be compared with the latest one.
+      const last = list[0], first = [...list].reverse().find((s) => s !== last && sameSeries(last, s));
+      const failed = failedCount(last), now = averagePosition(last), was = first ? averagePosition(first) : null;
+      const line = `"${last.keyword}" (${gridRange(last)}, ${gridSize(last)} x ${gridSize(last)} grid): in the Google Places results at ${foundCount(last)} of ${measuredCount(last)} points, average position ${now ?? "not found"}${now !== null && was !== null ? ` (was ${was})` : ""}.${failed ? ` ${failed} points could not be measured.` : ""}`;
+      // Competitor movement for the latest scan, against the scan before it.
+      const mv = leaderMovement(last, previousOf(places.scans, last));
+      if (!mv) return [line];
+      const n = (c: string) => mv.moves.filter((m) => m.change === c).length;
+      return [line, `"${last.keyword}" competitors since the scan before: ${n("up")} gained top-3 points, ${n("down")} lost them, ${n("new")} new among the leading ${mv.moves.length}.`];
+    }), reason: "Positions are estimates from Google Places searches around your business. They are not Google Maps rankings or Google Business Profile data." });
+  } else sections.push(missing("Local visibility (estimate)", "No visibility grid scan was run this month."));
 
   // Competitors
   const comp = (places.competitors ?? []).filter((c) => inMonth(c.at, month))[0];

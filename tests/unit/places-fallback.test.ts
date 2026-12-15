@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { competitors, findPlaces, fromLegacy, LegacyPlacesError, PlacesError, profileAudit, rankGrid, resetPlacesFallback } from "@/lib/places";
+import { competitors, findPlaces, fromLegacy, LegacyPlacesError, PlacesError, profileAudit, resetPlacesFallback, scanGrid } from "@/lib/places";
 import type { Business } from "@/lib/types";
 
 // A fake fetch: no request leaves the machine. Each test says how the new and the older API answer.
@@ -88,38 +88,17 @@ test("competitors through the older API: photo counts unknown, so no photo compa
   assert.ok(!c.gaps.some((g) => g.includes("photos")));
 });
 
-test("rank grid through the older API: 9 searches biased to each point", async () => {
-  fakeGoogle({
-    modern: denied,
-    older: (url) => {
-      if (url.pathname.includes("details")) return json(200, { status: "OK", result: { place_id: "ChIJmine000001", geometry: { location: { lat: 18.52, lng: 73.85 } } } });
-      assert.match(url.searchParams.get("location") ?? "", /^\d+\.\d+,\d+\.\d+$/);
-      assert.equal(url.searchParams.get("radius"), "3000");
-      return json(200, { status: "OK", results: [oldPlace("ChIJother00001"), oldPlace("ChIJmine000001")] });
-    },
-  });
-  const g = await rankGrid("ChIJmine000001", "dentist near me", 3);
-  assert.deepEqual(g.ranks, Array(9).fill(2));
-  // The business ahead at every point is recorded from the same results (place ID and counts only).
-  assert.deepEqual(g.leaders, [{ id: "ChIJother00001", top3: 9, found: 9, avg: 1 }]);
-  assert.equal(calls.filter((c) => c === "old textsearch").length, 9);
-});
-
-test("rank grid 5x5: 25 searches, one per point, plus one location lookup", async () => {
-  const centres: string[] = [];
-  fakeGoogle({
-    modern: denied,
-    older: (url) => {
-      if (url.pathname.includes("details")) return json(200, { status: "OK", result: { place_id: "ChIJmine000001", geometry: { location: { lat: 18.52, lng: 73.85 } } } });
-      centres.push(url.searchParams.get("location")!);
-      return json(200, { status: "OK", results: [oldPlace("ChIJmine000001")] });
-    },
-  });
-  const g = await rankGrid("ChIJmine000001", "dentist near me", 1, 5);
-  assert.deepEqual(g.ranks, Array(25).fill(1));
-  assert.equal(calls.filter((c) => c === "old textsearch").length, 25);
-  assert.equal(new Set(centres).size, 25, "every point is a different place");
-  assert.deepEqual(g.leaders, []);
+test("visibility grid: never answered by the older API; the refusal explains the setting to fix", async () => {
+  fakeGoogle({ modern: denied, older: () => assert.fail("the grid must not use the older API") });
+  await assert.rejects(scanGrid("ChIJmine000001", "dentist", { lat: 18.52, lng: 73.85 }), (e: Error) => e instanceof PlacesError && /Places API \(New\)/.test(e.message) && !e.message.includes(KEY));
+  assert.equal(calls.length, 5, "it stops after the first five points");
+  // Also right after another feature fell back, while that feature skips the new API.
+  fakeGoogle({ modern: denied, older: () => json(200, { status: "OK", candidates: [oldPlace("ChIJold0000001")] }) });
+  await findPlaces("Sunrise Dental", "Pune");
+  calls = [];
+  fakeGoogle({ modern: () => json(200, { places: [{ id: "ChIJmine000001" }] }), older: () => assert.fail("older API called") });
+  assert.equal((await scanGrid("ChIJmine000001", "dentist", { lat: 18.52, lng: 73.85 })).points.length, 25);
+  assert.ok(calls.every((c) => c.startsWith("new ")));
 });
 
 test("the specific type is chosen over broad groups such as health", () => {

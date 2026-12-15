@@ -191,6 +191,8 @@ type RawLocation = {
   profile?: { description?: string };
   openInfo?: { status?: string };
   metadata?: { placeId?: string; mapsUri?: string; newReviewUri?: string; hasVoiceOfMerchant?: boolean };
+  latlng?: { latitude?: number; longitude?: number };
+  serviceArea?: { businessType?: string };
 };
 
 export const formatAddress = (a?: RawAddress) =>
@@ -258,9 +260,13 @@ export type GbpProfile = {
   newReviewUri?: string;
   /** Google's hasVoiceOfMerchant: the profile is verified and in good standing. */
   verified?: boolean;
+  /** The profile's map position; Google returns it only for some profiles. */
+  latlng?: { lat: number; lng: number };
+  /** No public address: the business goes to its customers. */
+  serviceAreaOnly?: boolean;
 };
 
-const PROFILE_MASK = "name,title,storefrontAddress,phoneNumbers,categories,websiteUri,regularHours,profile,openInfo,metadata";
+const PROFILE_MASK = "name,title,storefrontAddress,phoneNumbers,categories,websiteUri,regularHours,profile,openInfo,metadata,latlng,serviceArea";
 
 /** Whether this sign-in can still read the location (the smallest possible read: its name only). */
 export async function checkLocation(token: string, location: string): Promise<void> {
@@ -284,6 +290,8 @@ export async function getProfile(token: string, location: string): Promise<GbpPr
     mapsUri: l.metadata?.mapsUri,
     newReviewUri: l.metadata?.newReviewUri,
     verified: l.metadata?.hasVoiceOfMerchant,
+    latlng: typeof l.latlng?.latitude === "number" && typeof l.latlng.longitude === "number" ? { lat: l.latlng.latitude, lng: l.latlng.longitude } : undefined,
+    serviceAreaOnly: l.serviceArea?.businessType === "CUSTOMER_LOCATION_ONLY" || !formatAddress(l.storefrontAddress),
   };
 }
 

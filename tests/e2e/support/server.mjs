@@ -129,10 +129,17 @@ if (build.status !== 0) {
 /* ---------- Google Places (New) stand-in ---------- */
 // Three businesses the tests own, plus generated competitors. Tests change the data with GET /places-mode.
 const HOSPITAL = "ChIJe2eHospital00001", SALON = "ChIJe2eSalon0000001", SPARSE = "ChIJe2eSparse000001";
-const GLOW_BRANCH = "ChIJe2eSalon0000002", GLOW_SPA = "ChIJe2eGlowSpa00001", MISSING = "ChIJe2eMissing00001";
+const GLOW_BRANCH = "ChIJe2eSalon0000002", GLOW_SPA = "ChIJe2eGlowSpa00001", MISSING = "ChIJe2eMissing00001", MOBILE = "ChIJe2eMobile000001";
 const HOME = { latitude: 18.52, longitude: 73.85 };
 // shift: moves which neighbouring businesses lead the grid results (to test competitor movement).
-let placesMode = { improved: false, grid: [2, 2, 2, 2, 1, 2, 2, 2, 2], shift: 0 };
+// failCells: grid points (0 to 24) whose search fails. Every grid search received is kept for GET /places-grid.
+// names: "quota" (Google answers 429) or "slow" for reads of the neighbouring businesses' names. quotaCells: grid points that answer 429.
+const freshPlaces = () => ({ improved: false, grid: [2, 2, 2, 2, 1, 2, 2, 2, 2], shift: 0, failCells: [], quotaCells: [], names: "" });
+/** Place Details reads of neighbouring businesses (competitor names), for GET /places-names. */
+let nameReads = [];
+const GOOGLE_429 = { error: { code: 429, status: "RESOURCE_EXHAUSTED", message: "Quota exceeded.", details: [{ reason: "RATE_LIMIT_EXCEEDED", metadata: { quota_unit: "1/min/{project}" } }] } };
+let placesMode = freshPlaces();
+let gridSearches = [];
 /** Text searches the business finder made, for tests to read with GET /places-finds. */
 let finds = [];
 const photos = (n) => Array.from({ length: n }, (_, i) => ({ name: `photo-${i}` }));
@@ -151,6 +158,8 @@ function fixture(id) {
   if (id === GLOW_BRANCH) return { id, displayName: { text: "Glow Salon" }, formattedAddress: "Kothrud, Pune, Maharashtra", primaryType: "beauty_salon", primaryTypeDisplayName: { text: "Beauty Salon" }, location: HOME };
   if (id === GLOW_SPA) return { id, displayName: { text: "Glow Salon & Spa" }, formattedAddress: "Baner, Pune, Maharashtra", primaryType: "spa", primaryTypeDisplayName: { text: "Spa" }, location: HOME };
   if (id === MISSING) return null;
+  // A business that visits its customers: Google has a position for it, but no public address.
+  if (id === MOBILE) return { id, displayName: { text: "Pune Mobile Repairs" }, pureServiceAreaBusiness: true, location: { latitude: 19, longitude: 74.5 } };
   // Any other test Place ID (for example ChIJtestPlace123) is a plain listing, so tests can paste IDs.
   const filler = id.match(/^ChIJe2eFiller(\d{5})$/);
   if (filler) return { id, displayName: { text: `Nearby business ${Number(filler[1]) + 1}` }, location: HOME };
@@ -189,8 +198,8 @@ function competitorsFor(query) {
  * distance to the business in grid steps (the search radius is the grid spacing). A 3x3 setting used for a 5x5 scan
  * gives every outer point the value of the nearest 3x3 point.
  */
-function gridCell(center, radiusM) {
-  const size = placesMode.grid.length === 25 ? 5 : 3, h = (size - 1) / 2;
+function gridCell(center, radiusM, size = placesMode.grid.length === 25 ? 5 : 3) {
+  const h = (size - 1) / 2;
   const km = radiusM / 1000, dLat = km / 111.32, dLng = km / (111.32 * Math.cos((HOME.latitude * Math.PI) / 180));
   const clamp = (v) => Math.max(-h, Math.min(h, v));
   const up = clamp(Math.round((center.latitude - HOME.latitude) / dLat)), right = clamp(Math.round((center.longitude - HOME.longitude) / dLng));
@@ -206,6 +215,9 @@ function placesApi(req, res, u, body) {
     const circle = j.locationBias?.circle;
     if (circle) {
       // Rank grid: our three businesses sit at the position set for this grid point (null = not listed).
+      gridSearches.push({ ...j, mask: req.headers["x-goog-fieldmask"] });
+      if (placesMode.failCells.includes(gridCell(circle.center, circle.radius, 5))) return send(503, { error: { code: 503, status: "UNAVAILABLE", message: "The service is currently unavailable." } });
+      if (placesMode.quotaCells.includes(gridCell(circle.center, circle.radius, 5))) return send(429, GOOGLE_429);
       const rank = placesMode.grid[gridCell(circle.center, circle.radius)];
       const filler = Array.from({ length: 20 }, (_, i) => neighbour((i + placesMode.shift) % 20));
       if (rank) filler.splice(rank - 1, 3, { id: HOSPITAL }, { id: SALON }, { id: SPARSE });
@@ -220,7 +232,12 @@ function placesApi(req, res, u, body) {
   }
   const m = u.pathname.match(/^\/v1\/places\/(.+)$/);
   if (m) {
-    const f = fixture(decodeURIComponent(m[1]));
+    const id = decodeURIComponent(m[1]), f = fixture(id);
+    if (id.startsWith("ChIJe2eFiller")) {
+      nameReads.push({ id, mask: req.headers["x-goog-fieldmask"] });
+      if (placesMode.names === "quota") return send(429, GOOGLE_429);
+      if (placesMode.names === "slow") return void setTimeout(() => send(200, f), 1500);
+    }
     return f ? send(200, f) : send(404, { error: { code: 404, status: "NOT_FOUND", message: "Not found" } });
   }
   return send(404, { error: { code: 404, status: "NOT_FOUND" } });
@@ -424,6 +441,8 @@ http
     }
     if (u.pathname === "/calls") return res.end(JSON.stringify(calls));
     if (u.pathname === "/emails") return res.end(JSON.stringify(emails));
+    if (u.pathname === "/places-grid") return res.end(JSON.stringify(gridSearches));
+    if (u.pathname === "/places-names") return res.end(JSON.stringify(nameReads));
     if (u.pathname === "/places-finds") return res.end(JSON.stringify(finds));
     if (u.pathname === "/gbp-calls") return res.end(JSON.stringify({ calls: gbp.calls, refreshes: gbp.refreshes, revoked: gbp.revoked, posts: gbp.posts, replies: gbp.replies }));
     if (u.pathname === "/gbp-mode") {
@@ -435,10 +454,15 @@ http
     if (u.pathname === "/places-mode") {
       if (u.searchParams.has("improved")) placesMode.improved = u.searchParams.get("improved") === "1";
       if (u.searchParams.has("shift")) placesMode.shift = Number(u.searchParams.get("shift"));
+      if (u.searchParams.has("names")) placesMode.names = u.searchParams.get("names");
+      if (u.searchParams.has("quotaCells")) placesMode.quotaCells = u.searchParams.get("quotaCells").split(",").filter(Boolean).map(Number);
+      if (u.searchParams.has("failCells")) placesMode.failCells = u.searchParams.get("failCells").split(",").filter(Boolean).map(Number);
       if (u.searchParams.has("grid")) placesMode.grid = u.searchParams.get("grid").split(",").map((x) => (x === "null" ? null : Number(x)));
       if (u.searchParams.has("reset")) {
-        placesMode = { improved: false, grid: [2, 2, 2, 2, 1, 2, 2, 2, 2], shift: 0 };
+        placesMode = freshPlaces();
         finds = [];
+        gridSearches = [];
+        nameReads = [];
       }
       return res.end("ok");
     }
@@ -476,6 +500,12 @@ http
         "Version two from mock Claude: what to expect at a skin check, how long it takes and what to bring along.",
         "Version three from mock Claude: an invitation to ask questions about seasonal skin care at the front desk.",
       ]));
+      if (system.startsWith("You read local visibility scans")) return text(mode === "reading-bad" ? '{"headline":"You rank at 77 points","meaning":"This figure of 77 is not in the facts that were sent, so it must be refused.","actions":[{"title":"Do something","detail":"A detail that is long enough."}]}' : JSON.stringify({
+        headline: "Mock Claude: you fade away from your address",
+        meaning: "Mock Claude explains that the same competitors may be listed across the whole area for this phrase.",
+        actions: [{ title: "Add your opening hours", detail: "Open your Google Business Profile and fill in the hours for every day." }, { title: "Promise results", detail: "Say that a top position is guaranteed for everyone." }],
+        phrases: [{ phrase: "children's hospital", why: "A service families search for." }],
+      }));
       if (system.startsWith("You draft content")) return text("Draft from mock Claude: Sunrise Multi-speciality Hospital in Pune offers [services]. Open [hours].");
       if (system.startsWith("You advise"))
         return text(mode === "nofix" ? "no list" : '["Add every service to your Google profile.", "Promise guaranteed results to new patients.", "Make your phone number match on your website.", "Add 10 recent photos of the clinic."]');

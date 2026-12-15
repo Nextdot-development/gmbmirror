@@ -9,32 +9,35 @@ import { notifyAccountDeleted, notifyReport, notifySecurity, savePrefs, sendSupp
 import { emailConfigured } from "@/lib/email";
 import { requireScope } from "@/lib/ctx";
 import { db, type Scope } from "@/lib/store";
-import { aiGrowthRecommendations, draftActionContent, draftPost, draftPostVariants, draftReply, explainCompetitors, explainInsights, METHODOLOGY, runVisibility, visibilityFixes, type ReplyVariant } from "@/lib/ai";
+import { aiGrowthRecommendations, draftActionContent, draftPost, draftPostVariants, draftReply, explainCompetitors, explainInsights, METHODOLOGY, readScan, runVisibility, visibilityFixes, type ReplyVariant } from "@/lib/ai";
 import { classifyReview, defaultAutomation, replyIssues } from "@/lib/review-safety";
 import { logAutomation } from "@/lib/job-handlers";
 import { buildMonthlyReport } from "@/lib/reports";
 import { loadGrowth } from "@/lib/growth-server";
 import { medicalWarnings } from "@/lib/medical";
 import { revokeGoogle, sameGrant } from "@/lib/google";
-import { directorySource, discoverLocations, fetchLocations, findReview, live, locationFields, refreshDirectory, refreshInsights, syncBusinessFromGoogle, withGoogle } from "@/lib/gbp";
+import { currentProfile, directorySource, discoverLocations, fetchLocations, findReview, live, locationFields, refreshDirectory, refreshInsights, syncBusinessFromGoogle, withGoogle } from "@/lib/gbp";
 import { REPLY_MAX_BYTES, updateReply } from "@/lib/gbp-api";
 import { publishPost, scheduleKey, schedulePrefix } from "@/lib/post-publish";
 import { cancelJobs, cancelLocationJobs, cancelMatching, enqueue } from "@/lib/jobs";
 import { env } from "@/lib/env";
 import { BRAND } from "@/lib/brand";
 const BRAND_EMAIL = BRAND.email;
-import { clearShared, clientIp, LIMITS, peekShared, refundShared, takeShared, waitMessage } from "@/lib/ratelimit";
+import { clearShared, clientIp, gridLimit, hourlyLimitMessage, LIMITS, peekShared, placesLimit, refundShared, takeShared, waitMessage } from "@/lib/ratelimit";
 import { recognisedDevice, rememberDevice } from "@/lib/device";
 import { AUDIT_ITEMS, CATEGORIES, categoryInfo, CHATGPT_PREPARE } from "@/lib/business";
 import { defaultCategory, forgetGoogleValues } from "@/lib/business-sync";
 import type { GbpLocation } from "@/lib/gbp-api";
 import type { Business, GoogleConnection, GoogleVerdict, GridScan, MonthlyReport, PostDraft, ReplyDraft, ReplyHistoryEntry } from "@/lib/types";
 import { metricsForHistory } from "@/lib/competition";
-import { historyFor, tagHistory } from "@/lib/listing-history";
+import { historyFor } from "@/lib/listing-history";
+import { recordAudit, recordComparison, recordExplanation, recordOwnCentre, recordReading, recordScan, relabelHistory } from "@/lib/places-history";
 import { dashboardReturn } from "@/lib/return-to";
-import { categoryQuery, competitors, findPlaces, isNotFound, placeNames, placeSummary, profileAudit, rankGrid, validPlaceId, type AuditItem, type PlaceSummary } from "@/lib/places";
-import { GRID_SIZES, gridPointsPerDay, scanRequests, type GridSize } from "@/lib/grid";
-import { gridPointsUsed } from "@/lib/grid-server";
+import { categoryQuery, competitors, findPlaces, isNotFound, placeSummary, profileAudit, scanGrid, validPlaceId, type AuditItem, type PlaceSummary } from "@/lib/places";
+import { conclusive, GRID_LANGUAGE, GRID_MAX_KM, GRID_REGION, GRID_SIZE, gridPointsPerDay, parsePoint, previousOf } from "@/lib/grid";
+import { scanFacts } from "@/lib/grid-insight";
+import { CentreNeeded, gridCentre } from "@/lib/grid-centre";
+import { gridRefusal } from "@/lib/grid-server";
 import { labelMatches, type DiscoveryMatch } from "@/lib/discovery";
 
 export type FormState = {
@@ -999,8 +1002,8 @@ export async function deleteInsightAction(_: FormState, fd: FormData): Promise<F
 
 /* ---------------- Google Places ---------------- */
 async function placesBudget(userId: string, cost = 1): Promise<string | null> {
-  const rl = await takeShared(`places:${userId}`, LIMITS.placesPerUser, cost);
-  return rl.ok ? null : waitMessage("Google Places requests", rl.retryAfterSec);
+  const key = `places:${userId}`, limit = placesLimit();
+  return (await takeShared(key, limit, cost)).ok ? null : hourlyLimitMessage("Google Places requests", key, limit, cost);
 }
 
 /** Business finder: up to 5 Google listings for a name, city and optional state, labelled for the owner to choose from. */
@@ -1079,7 +1082,7 @@ export async function savePlaceIdAction(placeId: string, opts: { replace?: boole
   }
   if (b.placeId !== id.data) {
     // Earlier measurements stay, labelled with the old listing, so they are never shown as the new one's.
-    if (b.placeId) await db.savePlaces(scope, tagHistory(await db.getPlaces(scope), b.placeId));
+    if (b.placeId) await relabelHistory(scope, b.placeId);
     b.placeId = id.data;
     await db.saveBusiness(scope, b);
     revalidatePath("/app", "layout");
@@ -1097,12 +1100,9 @@ export async function profileAuditAction(_: AuditState, __: FormData): Promise<A
   if (wait) return { error: wait };
   try {
     const r = await profileAudit(b.placeId, b);
-    const h = await db.getPlaces(scope);
-    const previous = historyFor(h, b.placeId).profileScores[0]?.score;
     // Our own score, points per item and checklist verdicts only; Google's values are not kept.
     const items = Object.fromEntries(r.items.map((i) => [i.key, i.points]));
-    h.profileScores = [{ score: r.score, at: new Date().toISOString(), items, checklist: r.checklist, placeId: b.placeId }, ...h.profileScores].slice(0, 30);
-    await db.savePlaces(scope, h);
+    const previous = await recordAudit(scope, { score: r.score, at: new Date().toISOString(), items, checklist: r.checklist, placeId: b.placeId });
     revalidatePath("/app", "layout");
     return { ...r, previous };
   } catch (e) {
@@ -1121,10 +1121,7 @@ export async function competitorsAction(_: CompetitorState, __: FormData): Promi
   try {
     const r = await competitors(b.placeId, b);
     // Counts only (how many were ahead or behind); names, ratings and other Google values are not kept.
-    const h = await db.getPlaces(scope);
-    const snapshot = { at: new Date().toISOString(), query: r.query, position: r.position, compared: r.analysis.compared, metrics: metricsForHistory(r.analysis), placeId: b.placeId };
-    h.competitors = [snapshot, ...(h.competitors ?? [])].slice(0, 20);
-    await db.savePlaces(scope, h);
+    await recordComparison(scope, { at: new Date().toISOString(), query: r.query, position: r.position, compared: r.analysis.compared, metrics: metricsForHistory(r.analysis), placeId: b.placeId });
     revalidatePath("/app", "layout");
     return r;
   } catch (e) {
@@ -1147,71 +1144,95 @@ export async function explainCompetitorsAction(): Promise<FormState> {
     snap.metrics.map((m) => `${m.metric}: data for ${m.known}; ahead of the owner: ${m.ahead}; behind: ${m.behind}${m.youHave === undefined ? "" : `; the owner has it: ${m.youHave ? "yes" : "no"}`}`).join("\n");
   try {
     const text = await explainCompetitors(b, facts);
-    const fresh = await db.getPlaces(scope);
-    const i = (fresh.competitors ?? []).findIndex((c) => c.at === snap.at && c.query === snap.query);
-    if (i >= 0) {
-      fresh.competitors![i] = { ...fresh.competitors![i], explanation: text };
-      await db.savePlaces(scope, fresh);
-    }
-    revalidatePath("/app/google-profile");
+    await recordExplanation(scope, snap, text);
+    revalidatePath("/app/local-visibility");
     return { ok: "Explained." };
   } catch (e) {
     return { error: e instanceof Error ? e.message : "Could not explain the comparison." };
   }
 }
 
-export type GridState = { error?: string; ok?: string };
+export type GridState = { error?: string; ok?: string; needsCentre?: boolean; scanId?: string };
 
 /**
- * Runs a 3x3 (9 points) or 5x5 (25 points) rank grid scan. Cost controls: a daily allowance of grid points per user
- * (all locations together, counted from saved scans), and the hourly Google Places request budget, which is charged
- * the exact number of requests the scan makes before it starts.
+ * Runs a visibility grid scan: 25 points, none farther than 3 km from the business. Cost controls: a daily allowance
+ * of grid points per user (all locations together, counted from saved scans), and an hourly limit on grid searches.
  */
 export async function rankScanAction(_: GridState, fd: FormData): Promise<GridState> {
   const { user, scope } = await requireScope();
+  const keyword = String(fd.get("keyword") ?? "").trim();
+  if (keyword.length < 2 || keyword.length > 80) return { error: "Enter a search phrase of 2 to 80 characters, for example: skin clinic." };
+  // A current copy of the Business Profile (it may hold the map position); this can also update the listing.
+  const { conn } = await currentProfile(scope);
   const b = await db.getBusiness(scope);
   if (!b?.placeId || !validPlaceId(b.placeId)) return { error: "Add your Google Place ID in Settings first." };
-  const keyword = String(fd.get("keyword") ?? "").trim();
-  if (keyword.length < 2 || keyword.length > 80) return { error: "Enter a search phrase of 2 to 80 characters, for example: skin clinic near me." };
-  const radiusKm = Number(fd.get("radiusKm"));
-  if (![1, 3, 5].includes(radiusKm)) return { error: "Choose 1, 3 or 5 km." };
-  const size = Number(fd.get("size") ?? 3) as GridSize;
-  if (!GRID_SIZES.includes(size)) return { error: "Choose a 3 x 3 or 5 x 5 grid." };
+  const points = GRID_SIZE ** 2;
   const allowance = gridPointsPerDay();
-  const used = await gridPointsUsed(user.id);
-  if (used + size * size > allowance) {
-    return { error: `This scan needs ${size * size} grid points, and ${Math.max(0, allowance - used)} of your ${allowance} daily points are left (all locations together). ${size === 5 && allowance - used >= 9 ? "A 3 x 3 scan still fits. " : ""}Points free up 24 hours after each scan.` };
-  }
-  const wait = await placesBudget(user.id, scanRequests(size));
+  const { used, error: full } = await gridRefusal(user.id, points, allowance);
+  if (full) return { error: full };
+  // The 25 searches have their own hourly limit, checked first and counted only once the middle is known. Finding the
+  // middle is one ordinary Places request.
+  const gridKey = `grid:${user.id}`, hourly = gridLimit(allowance, points);
+  if (!(await peekShared(gridKey, hourly, points)).ok) return { error: await hourlyLimitMessage("grid searches", gridKey, hourly, points) };
+  const wait = await placesBudget(user.id);
   if (wait) return { error: wait };
   try {
-    const { ranks, leaders } = await rankGrid(b.placeId, keyword, radiusKm, size);
-    const scan: GridScan = { id: randomUUID(), keyword, radiusKm, size, ranks, leaders, at: new Date().toISOString(), placeId: b.placeId };
-    await db.updatePlaces(scope, (h) => ({ ...h, scans: [scan, ...h.scans].slice(0, 30) }));
-    revalidatePath("/app/google-profile");
-    return { ok: `Scan saved: ${size * size} points, ${scanRequests(size)} Google Places requests. ${Math.max(0, allowance - used - size * size)} of ${allowance} grid points left for today.` };
+    const profile = live(conn) && conn.profile?.location === conn.locationName ? conn.profile : undefined;
+    const { centre, source, requests } = await gridCentre(b.placeId, profile, (await db.getPlaces(scope)).ownCentre);
+    if (!(await takeShared(gridKey, hourly, points)).ok) return { error: await hourlyLimitMessage("grid searches", gridKey, hourly, points) };
+    const r = await scanGrid(b.placeId, keyword, centre);
+    const scanId = randomUUID();
+    await recordScan(scope, {
+      id: scanId, keyword, size: GRID_SIZE, maxKm: GRID_MAX_KM, at: new Date().toISOString(), placeId: b.placeId,
+      source: "places_new", language: GRID_LANGUAGE, region: GRID_REGION, centreSource: source, centre, points: r.points, ranks: r.ranks, leaders: r.leaders,
+    });
+    revalidatePath("/app/local-visibility");
+    const why = r.points.some((p) => p.error === "quota") ? "Google's own quota ran out (not your GMBmirror limit), so" : "Google did not answer, so";
+    const failed = r.failed ? ` ${why} ${r.failed} of ${points} spots were not measured and are marked "?".` : "";
+    const left = Math.floor(Math.max(0, allowance - used - points) / points);
+    return { scanId, ok: `Scan saved.${failed} ${left} scan${left === 1 ? "" : "s"} left today.` };
   } catch (e) {
-    return { error: e instanceof Error ? e.message : "The scan failed." };
+    return { error: e instanceof Error ? e.message : "The scan failed.", needsCentre: e instanceof CentreNeeded };
   }
 }
 
-/**
- * Names of the competitors recorded by one scan, read fresh from Google when the owner asks (names are not stored).
- * Only IDs saved in this location's own scan can be looked up. Uses one Places request per name (up to 5).
- */
-export async function gridCompetitorNamesAction(scanId: string, only?: string[]): Promise<{ names?: Record<string, string>; error?: string }> {
+/** Claude's reading of one saved scan of the current listing. Written once and saved with the scan. */
+export async function readScanAction(scanId: string): Promise<FormState> {
   const { user, scope } = await requireScope();
-  const scan = (await db.getPlaces(scope)).scans.find((s) => s.id === scanId);
-  // Only names the page does not have yet are fetched (each costs a request).
-  const ids = (scan?.leaders ?? []).map((l) => l.id).filter((id) => validPlaceId(id) && (!Array.isArray(only) || only.includes(id))).slice(0, 5);
-  if (!ids.length) return { error: "That scan has no competitor data." };
-  const wait = await placesBudget(user.id, ids.length);
-  if (wait) return { error: wait };
+  const b = await db.getBusiness(scope);
+  if (!b) return { error: "Add your business details first." };
+  const h = historyFor(await db.getPlaces(scope), b.placeId, categoryQuery(b));
+  const scan = h.scans.find((s) => s.id === scanId);
+  if (!scan) return { error: "That scan is no longer available. Reload the page." };
+  if (scan.reading) return { ok: "Ready." };
+  if (!conclusive(scan)) return { error: "Google answered at too few points to draw conclusions. Run the scan again." };
+  if (!env.anthropicConfigured()) return { error: "Claude is not available right now." };
+  const rl = await takeShared(`draft:${user.id}`, LIMITS.draftPerUser);
+  if (!rl.ok) return { error: waitMessage("AI requests", rl.retryAfterSec) };
+  const facts = scanFacts(b, categoryInfo(b.category, b.type).about, scan, {
+    previous: previousOf(h.scans, scan), audit: h.profileScores[0], comparison: h.competitors?.[0],
+    scanned: [...new Set(h.scans.map((s) => s.keyword))].slice(0, 10),
+  });
   try {
-    return { names: await placeNames(ids) };
+    await recordReading(scope, scan.id, await readScan(b, facts));
+    revalidatePath("/app/local-visibility");
+    return { ok: "Ready." };
   } catch (e) {
-    return { error: e instanceof Error ? e.message : "Google Places could not be reached." };
+    return { error: e instanceof Error ? e.message : "Claude could not read this scan." };
   }
+}
+
+/** The owner confirms where the business is, for a listing without a public address. Used only for that listing. */
+export async function confirmCentreAction(_: FormState, fd: FormData): Promise<FormState> {
+  const { scope } = await requireScope();
+  const b = await db.getBusiness(scope);
+  if (!b?.placeId || !validPlaceId(b.placeId)) return { error: "Add your Google Place ID in Settings first." };
+  const r = parsePoint(String(fd.get("point") ?? "").slice(0, 80));
+  if ("error" in r) return { error: r.error };
+  if (fd.get("confirm") !== "on") return { error: "Tick the box to confirm that this is where your business is." };
+  await recordOwnCentre(scope, b.placeId, r.point);
+  revalidatePath("/app/local-visibility");
+  return { ok: "Location confirmed. Scan your area now." };
 }
 
 /* ---------------- Business Profile insights ---------------- */

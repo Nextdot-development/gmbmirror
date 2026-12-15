@@ -2,15 +2,16 @@ import "server-only";
 import { categoryInfo, typeMatchesCategory } from "./business";
 import type { Business, GoogleVerdict } from "./types";
 import { analyseCompetitors, type Comparable } from "./competition";
-import { gridLeaders, gridOffsets, type GridSize } from "./grid";
-import type { GridLeader } from "./types";
+import { GRID_LANGUAGE, GRID_REGION, gridLeaders, gridPoints, gridSpacingKm, validPoint } from "./grid";
+import type { GridLeader, GridPoint, LatLng } from "./types";
 
 /**
  * Google Places API (New), called only from the server with GOOGLE_PLACES_API_KEY, with the older Places API as a
- * fallback when Google refuses the new one (see "Older Places API" below).
+ * fallback when Google refuses the new one (see "Older Places API" below; the visibility grid never uses it).
  * Every new-API request sends a minimal X-Goog-FieldMask so only the fields we show are billed; older-API requests
  * name the fields where that API allows it (Details, Find Place; its Text Search returns fixed fields).
- * Terms: only place IDs, our own scores, ranks and timestamps may be stored. Everything else is fetched fresh.
+ * Terms: place IDs may be stored, and coordinates for at most 30 days. We also keep our own scores, positions, counts
+ * and timestamps. Everything else is fetched fresh.
  */
 const BASE = "https://places.googleapis.com/v1";
 /** GOOGLE_PLACES_BASE_URL exists only so the browser tests can point at a local stand-in; leave it unset otherwise. */
@@ -19,7 +20,7 @@ const TIMEOUT_MS = 20_000;
 
 export const placesConfigured = () => Boolean(process.env.GOOGLE_PLACES_API_KEY);
 
-type GoogleError = { status?: string; message?: string; details?: { reason?: string }[] };
+type GoogleError = { status?: string; message?: string; details?: { reason?: string; metadata?: Record<string, string>; retryDelay?: string }[] };
 
 /** What to change for each reason Google gives. Reasons come from google.rpc.ErrorInfo. */
 const REASON_HELP: Record<string, string> = {
@@ -35,6 +36,20 @@ const REASON_HELP: Record<string, string> = {
   BILLING_DISABLED: "Billing is not enabled on the key's Google Cloud project. Link a billing account, then try again.",
 };
 
+/** Google's own quota for the whole project, worded so it is never mistaken for one of our per-user limits. */
+const GOOGLE_QUOTA = "Google's own quota for GMBmirror's Google Cloud project is used up. This is not your GMBmirror limit.";
+/** When to come back, only as far as Google says: its retry delay, or whether the quota is per minute or per day. */
+function quotaHelp(g: GoogleError): string {
+  const delay = Number(g.details?.find((d) => d.retryDelay)?.retryDelay?.match(/^(\d+(?:\.\d+)?)s$/)?.[1]);
+  const unit = g.details?.find((d) => d.metadata?.quota_unit)?.metadata?.quota_unit ?? "";
+  const when = delay > 0
+    ? `Google says to try again in ${Math.ceil(delay)} second${Math.ceil(delay) === 1 ? "" : "s"}.`
+    : unit.includes("/min/") ? "It is a per-minute quota, so try again in a minute."
+    : unit.includes("/d/") ? "It is a daily quota, so try again tomorrow, or raise it in Google Cloud."
+    : "Try again later, or raise the quota in Google Cloud.";
+  return `${GOOGLE_QUOTA} ${when}`;
+}
+
 /** A Places failure with Google's own status, reason and message, never the key. */
 export class PlacesError extends Error {
   readonly httpStatus: number;
@@ -46,7 +61,7 @@ export class PlacesError extends Error {
     const code = [httpStatus, status, reason].filter(Boolean).join(" ");
     let help = REASON_HELP[reason];
     if (!help) {
-      if (httpStatus === 429 || status === "RESOURCE_EXHAUSTED") help = "Google Places quota or rate limit reached. Try again later, or raise the quota in Google Cloud.";
+      if (httpStatus === 429 || status === "RESOURCE_EXHAUSTED") help = quotaHelp(google);
       else if (httpStatus === 404 || status === "NOT_FOUND") help = "Google could not find this place. Search for your business again in Settings.";
       else if (httpStatus === 400) help = "Google Places could not use this request. Check the Place ID or the search words.";
       else if (httpStatus === 401 || httpStatus === 403) help = "Google Places refused the request.";
@@ -56,6 +71,10 @@ export class PlacesError extends Error {
     this.name = "PlacesError";
     this.httpStatus = httpStatus;
     this.google = google;
+  }
+  /** Google's project quota or rate limit (429), as opposed to one of our own limits. */
+  get quota() {
+    return this.httpStatus === 429 || this.google.status === "RESOURCE_EXHAUSTED";
   }
   /** True when the key or project is not allowed to use Places API (New). */
   get denied() {
@@ -157,7 +176,7 @@ async function textSearch(textQuery: string, mask: string, extra: Record<string,
 /* ---------------- Older Places API (fallback) ---------------- */
 
 /*
- * Every feature uses Places API (New) first. When Google refuses it for this key (403 ACCESS_DENIED,
+ * Every feature except the visibility grid uses Places API (New) first. When Google refuses it for this key (403 ACCESS_DENIED,
  * SERVICE_DISABLED or API_KEY_SERVICE_BLOCKED), the same request goes to the older Places API, which uses the
  * same Place IDs. After a refusal the app skips the new API for 10 minutes, then tries it again, so it switches
  * back by itself once Google allows it. The older API needs the key in the URL, so its URLs are never logged or shown.
@@ -208,7 +227,7 @@ export function fromLegacy(r: LegacyResult, photosLimited = false): RawPlace {
 }
 
 const LEGACY_HELP: Record<string, string> = {
-  OVER_QUERY_LIMIT: "Google Places quota or rate limit reached. Try again later, or raise the quota in Google Cloud.",
+  OVER_QUERY_LIMIT: `${GOOGLE_QUOTA} Try again later, or raise the quota in Google Cloud.`,
   NOT_FOUND: "Google could not find this place. Search for your business again in Settings.",
   INVALID_REQUEST: "Google Places could not use this request. Check the Place ID or the search words.",
   REQUEST_DENIED: "Google refused the older Places API for this key too.",
@@ -440,53 +459,88 @@ export async function competitors(placeId: string, b: Business) {
   };
 }
 
-/* ---------------- Rank grid ---------------- */
+/* ---------------- Visibility grid ---------------- */
+
+/*
+ * The grid uses Places API (New) only, never the older API: the two order results differently, so a scan answered by
+ * one cannot be compared with a scan answered by the other. If Google refuses the new API, the scan fails with the
+ * setting to fix. (The older API would also cost money for every point; an IDs-only search of the new one is free.)
+ */
 
 /**
- * Ranks (1-20, or null for "20+") for a keyword at a 3x3 or 5x5 grid around the business, row by row from the
- * north-west, plus the businesses most often in the top 3 (place IDs from the same results, so no extra requests).
- * Requests: one for the business's map location, then one IDs-only Text Search per point (see scanRequests).
+ * The public map position of exactly this listing, or null when Google has none or it is a service-area business
+ * without a public address. `publicAddress`: the Business Profile already says there is one, so that field, which
+ * costs more, is not asked for.
  */
-export async function rankGrid(placeId: string, keyword: string, radiusKm: number, size: GridSize = 3): Promise<{ ranks: (number | null)[]; leaders: GridLeader[] }> {
-  const p = await newOrLegacy(
-    () => places<RawPlace>(`/places/${encodeURIComponent(placeId)}`, "id,location"),
-    () => legacyDetails(placeId, "place_id,geometry/location"),
-  );
-  if (!p.location) throw new Error("Google has no map location for this place, so the grid cannot be drawn.");
-  const { latitude: lat, longitude: lng } = p.location;
-  const dLat = radiusKm / 111.32;
-  const dLng = radiusKm / (111.32 * Math.cos((lat * Math.PI) / 180));
-  const cells = gridOffsets(size).map(({ row, col }) => ({ latitude: lat + row * dLat, longitude: lng + col * dLng }));
-  // Five points at a time, so a 25-point scan does not send 25 requests to Google at once.
-  const lists: string[][] = [];
-  for (let i = 0; i < cells.length; i += 5) {
-    lists.push(...(await Promise.all(cells.slice(i, i + 5).map(async (center) => {
-      // IDs only: the cheapest Text Search field mask. The older API returns up to 20 results too.
-      const found = await newOrLegacy(
-        () => textSearch(keyword, "places.id", { pageSize: 20, locationBias: { circle: { center, radius: radiusKm * 1000 } } }),
-        () => legacyTextSearch(keyword, { ...center, radiusM: radiusKm * 1000 }),
-      );
-      return found.map((x) => x.id);
-    }))));
-  }
-  return {
-    ranks: lists.map((ids) => {
-      const i = ids.indexOf(placeId);
-      return i >= 0 && i < 20 ? i + 1 : null;
-    }),
-    leaders: gridLeaders(lists, placeId),
-  };
+export async function listingPoint(placeId: string, publicAddress = false): Promise<LatLng | null> {
+  const p = await places<RawPlace & { pureServiceAreaBusiness?: boolean }>(`/places/${encodeURIComponent(placeId)}`, publicAddress ? "id,location" : "id,location,pureServiceAreaBusiness");
+  const at = p.location && { lat: p.location.latitude, lng: p.location.longitude };
+  return !p.pureServiceAreaBusiness && validPoint(at) ? at : null;
 }
 
-/** Names of up to 5 businesses, read fresh from Google each time (names are not stored). One request each. */
-export async function placeNames(ids: string[]): Promise<Record<string, string>> {
-  const out: Record<string, string> = {};
-  await Promise.all(ids.slice(0, 5).map(async (id) => {
-    const p = await newOrLegacy(
-      () => places<RawPlace>(`/places/${encodeURIComponent(id)}`, "id,displayName"),
-      () => legacyDetails(id, "place_id,name"),
-    );
-    if (p.displayName?.text) out[id] = p.displayName.text;
-  }));
-  return out;
+/** Our own short label for a failed point. */
+function failure(e: unknown): NonNullable<GridPoint["error"]> {
+  if (e instanceof PlacesError) return e.quota ? "quota" : e.httpStatus >= 400 && e.httpStatus < 500 ? "refused" : "unavailable";
+  return e instanceof Error && /in time/.test(e.message) ? "timeout" : "unavailable";
+}
+
+export type GridResult = { points: GridPoint[]; ranks: (number | null)[]; leaders: GridLeader[]; failed: number };
+
+/**
+ * Searches for the keyword at each of the 25 grid points and records where exactly this Place ID is in the returned
+ * list: an estimate of local visibility, not a Google Maps ranking. A point Google did not answer is marked failed,
+ * never "not found". When Google's quota runs out part-way, no more searches are sent: what was measured is kept and the
+ * rest is marked failed. Nothing is retried. Throws Google's error when no point could be measured.
+ */
+export async function scanGrid(placeId: string, keyword: string, centre: LatLng): Promise<GridResult> {
+  const cells = gridPoints(centre);
+  const radius = Math.round(gridSpacingKm() * 1000);
+  const points: GridPoint[] = [];
+  const lists: string[][] = [];
+  // Five points at a time, so a scan does not send 25 requests to Google at once.
+  for (let i = 0; i < cells.length; i += 5) {
+    const errors: unknown[] = [];
+    const batch = await Promise.all(cells.slice(i, i + 5).map(async ({ lat, lng }): Promise<GridPoint> => {
+      const at = () => new Date().toISOString();
+      try {
+        // IDs only: the one Text Search field mask that is free. Adding any other field makes every point paid.
+        const found = await textSearch(keyword, "places.id", {
+          pageSize: 20,
+          languageCode: GRID_LANGUAGE,
+          regionCode: GRID_REGION,
+          includePureServiceAreaBusinesses: true,
+          locationBias: { circle: { center: { latitude: lat, longitude: lng }, radius } },
+        });
+        const ids = found.map((x) => x.id);
+        lists.push(ids);
+        const index = ids.indexOf(placeId);
+        return { status: index >= 0 ? "found" : "not_found", ...(index >= 0 ? { rank: index + 1 } : {}), count: ids.length, at: at(), lat, lng };
+      } catch (e) {
+        errors.push(e);
+        return { status: "failed", error: failure(e), at: at(), lat, lng };
+      }
+    }));
+    // Nothing worked in the first five (a wrong key, no quota): the other 20 would fail the same way.
+    if (i === 0 && errors.length === batch.length) throw errors[0];
+    points.push(...batch);
+    if (errors.some((e) => e instanceof PlacesError && e.quota)) {
+      const at = new Date().toISOString();
+      points.push(...cells.slice(i + 5).map(({ lat, lng }): GridPoint => ({ status: "failed", error: "quota", at, lat, lng })));
+      break;
+    }
+  }
+  return { points, ranks: points.map((p) => p.rank ?? null), leaders: gridLeaders(lists, placeId), failed: points.filter((p) => p.status === "failed").length };
+}
+
+/**
+ * One business name, for the competitor list: Place Details (New) with only the name asked for, and never the older
+ * API. null: Google has no such place any more, or no name for it. See competitor-names.ts for limits and caching.
+ */
+export async function placeName(id: string): Promise<string | null> {
+  try {
+    return (await places<RawPlace>(`/places/${encodeURIComponent(id)}`, "displayName")).displayName?.text || null;
+  } catch (e) {
+    if (isNotFound(e)) return null;
+    throw e;
+  }
 }

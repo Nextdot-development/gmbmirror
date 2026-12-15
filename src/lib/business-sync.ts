@@ -31,7 +31,7 @@ export function categoryFromGoogle(googleCategory: string | undefined, type: Bus
 export function snapshotFrom(p: GbpProfile, location: string, reviews?: { rating?: number; count?: number }, now = new Date()): GbpProfileSnapshot {
   const s: GbpProfileSnapshot = { location, fetchedAt: now.toISOString(), title: p.title, hours: p.hours ?? [] };
   const opt = { address: p.address || undefined, phone: p.phone, website: p.website, category: p.category, description: p.description, openStatus: p.openStatus, verified: p.verified,
-    placeId: p.placeId, mapsUri: p.mapsUri, rating: reviews?.rating, reviewCount: reviews?.count };
+    placeId: p.placeId, mapsUri: p.mapsUri, latlng: p.latlng, serviceAreaOnly: p.serviceAreaOnly, rating: reviews?.rating, reviewCount: reviews?.count };
   for (const [k, v] of Object.entries(opt)) if (v !== undefined && v !== "") (s as Record<string, unknown>)[k] = v;
   return s;
 }

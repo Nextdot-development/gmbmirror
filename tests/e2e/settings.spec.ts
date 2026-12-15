@@ -105,7 +105,7 @@ test("changing the type or category updates questions, comparisons and the dashb
   await page.goto("/app/settings");
   await page.locator("#f-category").selectOption("Hospital");
   await saveBusiness(page);
-  await page.goto("/app/google-profile");
+  await page.goto("/app/local-visibility");
   const cmp = page.locator("section", { has: page.locator("#cmp-h") });
   await submit(page, cmp.getByRole("button", { name: "Compare with competitors" }));
   await expect.poll(() => account.data().places?.competitors?.[0]?.query).toBe("hospitals in Bhubaneswar");

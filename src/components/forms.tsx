@@ -176,7 +176,7 @@ export function AiPreferencesForm({ initial }: { initial: Business }) {
         hint="Up to 10, one per line. Used in post drafts and for service questions in AI visibility checks. Only list what you really offer." />
       <Field label="Search phrases to track (optional)" name="keywords" as="textarea" rows={3} error={e.keywords}
         defaultValue={s.values?.keywords ?? initial.keywords?.join("\n")}
-        hint="Up to 5, one per line, for example: skin clinic near me. Offered in the local rank grid." />
+        hint="Up to 5, one per line, for example: skin clinic near me. Offered in the local visibility grid." />
       <Field label="Review request message (optional)" name="reviewMessage" as="textarea" rows={3} error={e.reviewMessage}
         defaultValue={s.values?.reviewMessage ?? initial.reviewMessage}
         hint="Your own WhatsApp message asking for a review. Use {name} for the business name and {link} for the review link. Empty: the standard message in your language." />

@@ -107,7 +107,7 @@ export function GoogleConnectionPanel({
             <p className="body-6 text-muted">Your Google account is connected. Live reviews, replies, posts and insights will be switched on for this app soon. Until then the Reviews page shows labelled samples and nothing is published.</p>
           ) : null}
           {google.locationPlaceId && b.placeId && google.locationPlaceId !== b.placeId ? (
-            <p className="caption-1 text-warn" data-testid="listing-mismatch">This Business Profile location is a different Google listing from the one in Settings. The profile audit, competitors and rank grid use the Settings listing.</p>
+            <p className="caption-1 text-warn" data-testid="listing-mismatch">This Business Profile location is a different Google listing from the one in Settings. The profile audit, competitors and visibility grid use the Settings listing.</p>
           ) : null}
           {google.locationName && google.locationPlaceId && google.locationPlaceId === b.placeId ? (
             <p className="caption-2 text-ok">This location is the same Google listing as in Settings.</p>

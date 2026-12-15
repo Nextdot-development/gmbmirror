@@ -48,7 +48,7 @@ export default function Privacy() {
           ["Google data", "Only if you connect Google. See section 3 for every category.", "Google, with your permission"],
           ["Your content", "Reply drafts and their history, posts (text, button, event or offer details, photo links, schedules), notes, checklist progress, reports, ChatGPT guide notes.", "You, or AI drafts you request"],
           ["Activity records", "Automation log (what automation did and why), background job history, monthly count of AI requests per feature, log of emails sent to you, review-request share counts (WhatsApp shares started, QR downloads, copies).", "Created by the service"],
-          ["Public listing data", "Results from Google Maps Platform (Places API) for the business finder, the public listing audit, competitor comparisons and the local rank grid: names, ratings, review counts, categories and positions of businesses in search results.", "Google Places API"],
+          ["Public listing data", "Results from Google Maps Platform (Places API) for the business finder, the public listing audit, competitor comparisons and the local visibility grid: names, ratings, review counts, categories and positions of businesses in search results.", "Google Places API"],
           ["Technical data", "Your IP address, used briefly for rate limits and to protect logins; request records kept by our hosting provider.", "Your browser"],
           ["Messages to us", "Name, email address and message when you use the contact form or email us.", "You"],
         ]} />
@@ -88,7 +88,7 @@ export default function Privacy() {
 
       <Sec id="use" title="4. How we use information">
         <Bullets items={[
-          "To provide the service: your dashboard, reviews, replies, posts, schedules, reports, rank grid, visibility estimates and recommendations.",
+          "To provide the service: your dashboard, reviews, replies, posts, schedules, reports, visibility grid, visibility estimates and recommendations.",
           "To run what you scheduled or turned on, in the background (scheduled posts, review automation, profile refreshes, monthly reports).",
           "To send the emails described in section 6 (sign-up confirmation, password reset, security notices, and the notifications you choose).",
           "To keep the service secure: rate limits, login protection, preventing abuse.",
@@ -98,12 +98,13 @@ export default function Privacy() {
       </Sec>
 
       <Sec id="ai" title="5. AI processing (Anthropic Claude)">
-        <p>{BRAND.name} uses one AI provider: Anthropic&apos;s Claude, through Anthropic&apos;s commercial API. Requests are sent only when you ask for a draft or explanation, or when automation you turned on drafts a reply. What is sent:</p>
+        <p>{BRAND.name} uses one AI provider: Anthropic&apos;s Claude, through Anthropic&apos;s commercial API. Requests are sent when you ask for a draft or explanation, when you run a visibility grid scan, when your dashboard recommendations are updated, or when automation you turned on drafts a reply. What is sent:</p>
         <Table label="What is sent to Anthropic" head={["Feature", "Sent to Anthropic"]} rows={[
           ["Review reply drafts and rewrites", "Review text with phone numbers and emails removed, reviewer first name, star rating, your business name, category, city and services, your current draft, a few of your earlier published replies (for style)."],
           ["Post drafts", "Your topic, business details and services, the chosen button, the text of your last few posts."],
           ["Performance explanation", "Your performance totals and their change (no review text)."],
           ["Competitor explanation", "Counts and averages from the comparison (no competitor names)."],
+          ["Visibility grid reading", "Your business name, category, city, services and search phrases, and counts from the scan, your profile audit and the comparison (no competitor names, no coordinates)."],
           ["Monthly report summary", "The report's figures and statements."],
           ["Growth recommendations and action drafts", "Your business details and summary figures from your checks."],
           ["AI visibility estimates", "Your business name, category, city, other names and the questions being estimated."],
@@ -117,7 +118,7 @@ export default function Privacy() {
           ["Supabase", "Database and sign-in (accounts, sessions, sign-up and password emails).", "Everything stored by the service."],
           ["Vercel", "Hosting: runs the website and server code, scheduled background jobs.", "All data passes through its servers while being processed; request logs."],
           ["Anthropic", "Claude AI drafts and explanations (section 5).", "The text listed in section 5."],
-          ["Google", "Google sign-in, Business Profile APIs, Places API.", "Your Google authorisation, what you publish, the searches the rank grid and finder make."],
+          ["Google", "Google sign-in, Business Profile APIs, Places API.", "Your Google authorisation, what you publish, the searches the visibility grid and finder make."],
           ["Resend", "Delivers app emails (security notices, reports, alerts, contact form), when email is enabled.", "Your email address and the email's content (a report email includes the report PDF)."],
         ]} />
         <p>If {BRAND.name} or its assets are ever transferred to another operator, your information would move only under this policy or with your consent where the law requires it, and you would be told first.</p>
@@ -132,7 +133,7 @@ export default function Privacy() {
           ["Account and business data, your content", "Until you delete it, delete your business data, or delete your account."],
           ["Google tokens, chosen location, profile copy, performance data", "While Google is connected. Deleted when you disconnect or delete your data or account."],
           ["Monthly reports", "The last 24 months per location."],
-          ["Histories", "Reply history: last 20 changes per review. Automation log: last 200 entries. Job log: last 30 entries per job. Listing scans: last 30 per listing. Email log: last 50 emails."],
+          ["Histories", "Reply history: last 20 changes per review. Automation log: last 200 entries. Job log: last 30 entries per job. Listing scans: last 30 per location; map coordinates that come from Google are deleted from them within 30 days. Email log: last 50 emails."],
           ["Rate-limit records (may include your IP or email)", "Deleted within a day after their time window ends."],
           ["Backups and provider logs", "For the periods set by Supabase (backups) and Vercel and Resend (logs) for the plans we use; deleted data disappears from them when they expire."],
         ]} />

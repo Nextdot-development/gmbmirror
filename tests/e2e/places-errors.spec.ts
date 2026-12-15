@@ -20,12 +20,12 @@ test("Google's own reason is shown, never the key", async ({ page }) => {
   await expect(message).not.toContainText("AIzaE2E");
 });
 
-test("rank grid: a failed scan keeps the chosen spacing and phrase", async ({ page }) => {
+test("rank grid: a failed scan shows Google's reason, saves nothing and keeps the phrase", async ({ page }) => {
+  await page.goto("/app/local-visibility");
   const grid = page.locator("section", { has: page.locator("#grid-h") });
   await page.locator("#g-keyword").fill("skin clinic");
-  await page.locator("#g-radius").selectOption("1");
-  await submit(page, grid.getByRole("button", { name: "Run grid scan" }));
+  await submit(page, grid.getByRole("button", { name: "Scan my area" }));
   await expect(grid.locator('[role="alert"]')).toContainText("not a valid key");
-  await expect(page.locator("#g-radius")).toHaveValue("1");
+  await expect(page.getByTestId("rank-grid")).toHaveCount(0);
   await expect(page.locator("#g-keyword")).toHaveValue("skin clinic");
 });

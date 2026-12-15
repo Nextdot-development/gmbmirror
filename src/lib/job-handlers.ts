@@ -9,6 +9,7 @@ import { draftReply } from "./ai";
 import { autoBlockers, classifyReview, defaultAutomation, replyIssues } from "./review-safety";
 import { LIMITS, pruneLimits, takeShared } from "./ratelimit";
 import { buildMonthlyReport, previousMonth } from "./reports";
+import { expireCoordinates } from "./places-history";
 import { notifyJobFailed, notifyPostPublished, notifyReport } from "./notify";
 import type { AutomationLogEntry, Job, PostDraft, ReplyDraft } from "./types";
 
@@ -188,6 +189,9 @@ export async function runJobs(opts: { userIds?: string[]; at?: Date; budgetMs?: 
   // Housekeeping: limit records that may contain an email or client address are not kept past a day.
   await pruneLimits().catch((e) => console.error("[jobs] limit records not pruned:", e instanceof Error ? e.message : e));
   const users = opts.userIds ?? (await db.listUserIds());
+  // Google-derived grid coordinates are deleted before its 30 day limit; one pass a day across all server instances.
+  if ((await takeShared("grid-coordinates", { limit: 1, windowMs: 24 * HOUR })).ok)
+    await expireCoordinates(users, opts.at?.getTime()).catch((e) => console.error("[jobs] grid coordinates not expired:", e instanceof Error ? e.message : e));
   for (const u of users) await planRecurring(u, opts.at);
   return runDueJobs(HANDLERS, { userIds: users, at: opts.at, budgetMs: opts.budgetMs, onFailed: notifyJobFailed });
 }

@@ -9,7 +9,7 @@ import {
 import type { GbpArea, GoogleConnection, Review, SourcedField } from "./types";
 import { applyGoogleProfile, snapshotFrom } from "./business-sync";
 import { profileScore } from "./profile-score";
-import { tagHistory } from "./listing-history";
+import { relabelHistory } from "./places-history";
 import { live, type LiveConnection } from "./gbp-state";
 
 export { autoLocation, gbpStatus, live, locationFields, type GbpStatus, type LiveConnection } from "./gbp-state";
@@ -131,7 +131,7 @@ export async function syncBusinessFromGoogle(scope: Scope): Promise<SyncResult> 
   if (!b) return { changed: [] };
   const { business, changed, placeId } = applyGoogleProfile(b, snap);
   if (placeId) {
-    if (b.placeId) await db.savePlaces(scope, tagHistory(await db.getPlaces(scope), b.placeId));
+    if (b.placeId) await relabelHistory(scope, b.placeId);
     business.placeId = placeId;
   }
   if (changed.length || placeId || JSON.stringify(business.sources) !== JSON.stringify(b.sources)) await db.saveBusiness(scope, business);

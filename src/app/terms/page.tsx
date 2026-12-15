@@ -116,7 +116,7 @@ export default function Terms() {
       </Sec>
 
       <Sec id="disclaimers" title="13. Disclaimers">
-        <p>{BRAND.name} helps you manage your profile; it does not promise rankings, reviews, visibility in AI assistants, leads, traffic or revenue. Rank grid positions and visibility checks are estimates. To the extent the law allows, the service is provided without warranties of any kind beyond those set out in these terms. Nothing in these terms limits rights you have under consumer protection or other laws that cannot be excluded.</p>
+        <p>{BRAND.name} helps you manage your profile; it does not promise rankings, reviews, visibility in AI assistants, leads, traffic or revenue. Visibility grid positions and visibility checks are estimates. To the extent the law allows, the service is provided without warranties of any kind beyond those set out in these terms. Nothing in these terms limits rights you have under consumer protection or other laws that cannot be excluded.</p>
       </Sec>
 
       <Sec id="liability" title="14. Limitation of liability">

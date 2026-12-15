@@ -143,9 +143,15 @@ export type GbpProfileSnapshot = {
   verified?: boolean;
   placeId?: string;
   mapsUri?: string;
+  /** The map position of the profile. Google returns it only for some profiles (mostly where the pin was set by hand). */
+  latlng?: LatLng;
+  /** True: the profile shows no public address (a service-area business). Missing on snapshots read before this existed. */
+  serviceAreaOnly?: boolean;
   rating?: number;
   reviewCount?: number;
 };
+
+export type LatLng = { lat: number; lng: number };
 
 export type Review = {
   id: string;
@@ -234,16 +240,60 @@ export type CompetitorSnapshot = {
 /** A business that ranks around you in a grid scan: its place ID and our own counts (never its name). */
 export type GridLeader = { id: string; top3: number; found: number; avg: number };
 /**
- * One rank grid scan. `ranks`: row by row from the north-west, null = not in the top 20. `size`: 3 or 5 points a
- * side (missing on scans made before 5x5 existed: those are 3x3). `leaders`: the businesses most often in the top 3
- * (missing on older scans).
+ * One point of a grid scan.
+ * found: the business is in the returned results, at position `rank`. not_found: Google answered with `count`
+ * results and the business is not among them. failed: Google did not answer, so nothing is known about this point.
  */
-export type GridScan = { id: string; keyword: string; radiusKm: number; ranks: (number | null)[]; at: string; placeId?: string; size?: 3 | 5; leaders?: GridLeader[] };
+export type GridPoint = {
+  status: "found" | "not_found" | "failed";
+  rank?: number;
+  /** How many results Google returned here (at most 20). Missing when the request failed. */
+  count?: number;
+  /** Why the request failed, as our own short label (never Google's text). */
+  error?: "quota" | "refused" | "timeout" | "unavailable";
+  at: string;
+  /** Where the search was centred. Removed within 30 days when it comes from Google (see dropExpiredCoordinates). */
+  lat?: number;
+  lng?: number;
+};
+/** Where the middle of the grid came from: the Business Profile, its public listing, or a point the owner confirmed. */
+export type CentreSource = "gbp" | "listing" | "owner";
+/**
+ * One visibility grid scan: positions in Google Places search results, not Google Maps rankings. `ranks`: row by row
+ * from the north-west; null = no position (on scans with `points`, the point says whether it was not found or failed).
+ * `placeId` is the target business of every point, and `source` the API that answered every point.
+ *
+ * Scans made before `source` existed have `radiusKm` (the distance BETWEEN points, not a radius), 3 or 5 points a side
+ * (no `size`: 3) and no record of which API answered, so they are shown but never compared with other scans.
+ */
+export type GridScan = {
+  id: string; keyword: string; ranks: (number | null)[]; at: string; placeId?: string; size?: 3 | 5; leaders?: GridLeader[];
+  /** Older scans only: spacing between points. */
+  radiusKm?: number;
+  /** The farthest a point may be from the centre. */
+  maxKm?: number;
+  source?: "places_new";
+  language?: string;
+  region?: string;
+  centreSource?: CentreSource;
+  centre?: LatLng;
+  points?: GridPoint[];
+  reading?: ScanReading;
+};
+/** Claude's reading of one scan, written from our own counts and checked against them (see grid-insight.ts). */
+export type ScanReading = {
+  at: string; headline: string; meaning: string;
+  actions: { title: string; detail: string }[];
+  /** Other search phrases worth scanning. */
+  phrases: { phrase: string; why: string }[];
+};
 
 export type PlacesHistory = {
   profileScores: AuditRecord[];
   scans: GridScan[];
   competitors?: CompetitorSnapshot[];
+  /** The business's position as the owner confirmed it, for listings without a public address. For `placeId` only. */
+  ownCentre?: LatLng & { placeId: string; at: string };
 };
 
 export type Priority = "Critical" | "High" | "Medium";

@@ -19,6 +19,7 @@ Run one browser file or one viewport: `npx playwright test posts`, `npx playwrig
 |---|---|
 | `unit/medical.test.ts` | Healthcare wording rules: 100% claims, "offer" as a promotion vs a verb, Hindi and Hinglish phrases, no false alarms |
 | `unit/visibility-matching.test.ts` | Business name, alias and possible-match detection; natural and custom visibility questions |
+| `unit/competitor-names.test.ts` | Competitor names: cache, deduplication, limits, Google quota errors; Places limit settings |
 | `unit/score-and-limits.test.ts` | Visibility score and trend; rate limiter cost and refund |
 | `unit/places-errors.test.ts` | Google Places error messages name the right Cloud setting and never contain the API key |
 | `unit/places-fallback.test.ts` | Places API (New) first, older Places API when Google refuses it; switching back |
@@ -90,8 +91,8 @@ Tests run one at a time (`workers: 1`), because the mock AI holds one answer at 
 | `long-email-layout.spec.ts` | A long email never makes the page wider than a phone screen or a 390 px desktop window | desktop (opens its own phone and narrow browsers) |
 | `growth.spec.ts` | Categories, checklist from Google, competitor gaps, rank history, dashboard health, Claude recommendations (cached; no Google content sent), action plans and drafts, Claude failure, unusable answers, missing data, old category names, phone layout | desktop |
 | `branding.spec.ts` | GMBmirror name in titles, metadata, logo, manifest and share image; gmbmirror@gmail.com as mailto links (footer, legal pages, 404, login, Settings) and in the report PDF; no old name on any page | desktop, mobile |
-| `completion.spec.ts` | 5x5 rank grid (25 points, exact request count, competitor movement, names on request, daily points across locations); removing one location (typed name, only its data deleted, last one kept); Hindi report PDF (embedded fonts, no missing glyphs); a scheduled post whose answer from Google was lost is found on Google, not posted twice | desktop, mobile |
-| `places-errors.spec.ts` | Google's own error reason shown without the key; the rank grid keeps its inputs after a failed scan | desktop |
+| `completion.spec.ts` | Visibility grid (25 points within 3 km, what Google is asked, competitor movement, names on request, points Google did not answer, location confirmed by the owner, daily points across locations, old scans); removing one location (typed name, only its data deleted, last one kept); Hindi report PDF (embedded fonts, no missing glyphs); a scheduled post whose answer from Google was lost is found on Google, not posted twice | desktop, mobile |
+| `places-errors.spec.ts` | Google's own error reason shown without the key; the visibility grid saves nothing and keeps the phrase after a failed scan | desktop |
 | `partial-results.spec.ts` | One provider fails; every provider fails; partial checks count toward the limit | desktop |
 | `rate-limit-spoofing.spec.ts` | Forged `x-forwarded-for` cannot escape the signup or login limits, behind a proxy or with none | desktop |
 | `auth.spec.ts` | Signup and login validation, email case, duplicate accounts, per-account lockout, session cookie flags, tampered cookie, logout revocation | desktop, mobile |

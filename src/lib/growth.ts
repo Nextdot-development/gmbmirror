@@ -1,4 +1,4 @@
-import { previousOf, sameSeries } from "./grid";
+import { conclusive, failedCount, gridRange, measuredCount, notFoundCount, overlap, previousOf, sameSeries, top3Count } from "./grid";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { categoryInfo } from "./business";
@@ -79,7 +79,7 @@ export function measures(d: GrowthData, rows: ChecklistRow[]): Measure[] {
   const audit = d.places.profileScores[0];
   const check = d.checks[0];
   const snap = d.places.competitors?.[0];
-  const scan = d.places.scans[0];
+  const scan = d.places.scans.find(conclusive);
   const done = checklistDone(rows);
   const out: Measure[] = [
     audit
@@ -100,15 +100,15 @@ export function measures(d: GrowthData, rows: ChecklistRow[]): Measure[] {
           value: Math.round((known.reduce((s, m) => s + (m.known - m.ahead) / m.known, 0) / known.length) * 100),
           at: snap.at,
           detail: `Level with or ahead of most on ${known.filter((m) => m.ahead * 2 <= m.known).length} of ${known.length} measures`,
-          href: "/app/google-profile",
+          href: "/app/local-visibility",
         }
-      : { key: "competitors", label: "Against competitors", detail: "Not measured yet: run the competitor comparison", href: "/app/google-profile" },
+      : { key: "competitors", label: "Against competitors", detail: "Not measured yet: run the competitor comparison", href: "/app/local-visibility" },
   );
   if (scan) {
-    const top3 = scan.ranks.filter((r) => r !== null && r <= 3).length;
-    out.push({ key: "local", label: "Local search rank", value: Math.round((top3 / scan.ranks.length) * 100), at: scan.at, detail: `Top 3 at ${top3} of ${scan.ranks.length} points for “${scan.keyword}”`, href: "/app/google-profile" });
+    const top3 = top3Count(scan), measured = measuredCount(scan);
+    out.push({ key: "local", label: "Local visibility", value: Math.round((top3 / measured) * 100), at: scan.at, detail: `Top 3 at ${top3} of ${measured} points for “${scan.keyword}”`, href: "/app/local-visibility" });
   } else {
-    out.push({ key: "local", label: "Local search rank", detail: "Not measured yet: run a rank grid scan", href: "/app/google-profile" });
+    out.push({ key: "local", label: "Local visibility", detail: "Not measured yet: run a visibility grid scan", href: "/app/local-visibility" });
   }
   return out;
 }
@@ -150,7 +150,7 @@ export function candidates(d: GrowthData, rows: ChecklistRow[]): Candidate[] {
       why: "Without your Google Place ID this app cannot read your public Google profile, compare you with nearby businesses or check where you appear in local search.",
       evidence: ["No Google Place ID is saved for your business."],
       steps: ["Open Settings.", "Press Find on Google next to Google Place ID, or paste the ID if you have it.", "Pick your business from the matches and save."],
-      benefit: "Unlocks the profile audit, competitor comparison and rank grid, which feed every other recommendation." }));
+      benefit: "Unlocks the profile audit, competitor comparison and visibility grid, which feed every other recommendation." }));
   } else if (!audit) {
     out.push(rec({ id: "run_audit", title: "Run your first Google profile audit", severity: 88, priority: "High", difficulty: "Easy", href: "/app/google-profile",
       why: "The audit reads your public Google listing and shows what is missing, which is the starting point for every profile fix.",
@@ -215,25 +215,24 @@ export function candidates(d: GrowthData, rows: ChecklistRow[]): Candidate[] {
 
   if (snap) {
     if (snap.position === null)
-      out.push(rec({ id: "competitor_rank", title: `Get into the top results for “${snap.query}”`, severity: 60, priority: "Medium", difficulty: "Advanced", href: "/app/google-profile", measuredAt: snap.at,
+      out.push(rec({ id: "competitor_rank", title: `Get into the top results for “${snap.query}”`, severity: 60, priority: "Medium", difficulty: "Advanced", href: "/app/local-visibility", measuredAt: snap.at,
         why: "People rarely look past the first results, so not appearing there means fewer calls and visits.",
         evidence: [`Competitor comparison on ${fmt(snap.at)}: not in the top ${snap.compared} Google results for “${snap.query}”.`, ...competitorLines(snap).slice(1, 3)],
         steps: ["Work through the profile fixes listed here first.", "Keep collecting reviews from every customer.", "Make sure your website names your services and city in plain text.", "Compare again in a month."], benefit: "Over time, a profile that can compete with the businesses already shown." }));
   }
 
-  const scan = d.places.scans[0];
+  const scan = d.places.scans.find(conclusive);
   if (scan) {
-    const top3 = scan.ranks.filter((r) => r !== null && r <= 3).length;
-    const missing = scan.ranks.filter((r) => r === null).length;
-    const share = top3 / scan.ranks.length;
+    const top3 = top3Count(scan), measured = measuredCount(scan), missing = notFoundCount(scan), failed = failedCount(scan);
+    const share = top3 / measured;
     // Same thresholds as the original 3x3 grid (fewer than 5 of 9 points, or 2 or fewer), as shares of any grid size.
     if (share < 5 / 9) {
       const prev = previousOf(d.places.scans, scan);
-      const prevTop3 = prev ? prev.ranks.filter((r) => r !== null && r <= 3).length : undefined;
-      out.push(rec({ id: "local_rank", title: `Show up more often nearby for “${scan.keyword}”`, severity: share <= 2 / 9 ? 68 : 52, priority: share <= 2 / 9 ? "High" : "Medium", difficulty: "Advanced", href: "/app/google-profile", measuredAt: scan.at,
+      const both = prev && overlap(scan, prev);
+      out.push(rec({ id: "local_rank", title: `Show up more often nearby for “${scan.keyword}”`, severity: share <= 2 / 9 ? 68 : 52, priority: share <= 2 / 9 ? "High" : "Medium", difficulty: "Advanced", href: "/app/local-visibility", measuredAt: scan.at,
         why: "Searches from a little further away often show other businesses first, and those are customers you could be reaching.",
-        evidence: [`Rank grid on ${fmt(scan.at)} for “${scan.keyword}” (${scan.radiusKm} km spacing): in the top 3 at ${top3} of ${scan.ranks.length} points${missing ? `, not in the top 20 at ${missing}` : ""}.`,
-          prevTop3 !== undefined && prev ? `The previous scan for the same phrase (${fmt(prev.at)}) was in the top 3 at ${prevTop3} of ${prev.ranks.length} points.` : undefined],
+        evidence: [`Visibility grid on ${fmt(scan.at)} for “${scan.keyword}” (${gridRange(scan)}), estimated from Google Places results: in the top 3 at ${top3} of ${measured} points${missing ? `, not in the results at ${missing}` : ""}${failed ? `; ${failed} points could not be measured` : ""}.`,
+          both?.points ? `The previous scan for the same phrase (${fmt(prev!.at)}) was in the top 3 at ${top3Count(both.before)} of ${both.points} points measured both times.` : undefined],
         steps: ["Make sure your Google category and services match the phrase you scanned.", "Mention the areas you serve on your website.", "Keep collecting reviews.", "Scan the same phrase again in a few weeks to compare."], benefit: "Better coverage of nearby searches over time; positions change and cannot be promised." }));
     }
   }
@@ -262,13 +261,13 @@ export function candidates(d: GrowthData, rows: ChecklistRow[]): Candidate[] {
   }
 
   if (b.placeId && audit && !snap)
-    out.push(rec({ id: "run_competitors", title: "Compare yourself with nearby competitors", severity: 48, priority: "Medium", difficulty: "Easy", href: "/app/google-profile",
+    out.push(rec({ id: "run_competitors", title: "Compare yourself with nearby competitors", severity: 48, priority: "Medium", difficulty: "Easy", href: "/app/local-visibility",
       why: "Knowing where the top businesses near you are ahead shows which fixes matter most.",
-      evidence: ["No competitor comparison has been run yet."], steps: ["Open Google profile.", "Press Compare with competitors."], benefit: "Recommendations based on real nearby businesses." }));
+      evidence: ["No competitor comparison has been run yet."], steps: ["Open Local visibility.", "Press Compare with competitors."], benefit: "Recommendations based on real nearby businesses." }));
   if (b.placeId && audit && !scan)
-    out.push(rec({ id: "run_grid", title: "Check where you appear around your area", severity: 44, priority: "Medium", difficulty: "Easy", href: "/app/google-profile",
+    out.push(rec({ id: "run_grid", title: "Check where you appear around your area", severity: 44, priority: "Medium", difficulty: "Easy", href: "/app/local-visibility",
       why: "Your position changes with the searcher's location; a grid scan shows how far your visibility reaches.",
-      evidence: ["No rank grid scan has been run yet."], steps: ["Open Google profile.", "Enter a phrase people search for, such as your main service.", "Press Run grid scan."], benefit: "A map of where you appear, to track over time." }));
+      evidence: ["No visibility grid scan has been run yet."], steps: ["Open Local visibility.", "Enter a phrase people search for, such as your main service.", "Press Scan my area."], benefit: "A map of where you appear, to track over time." }));
 
   const owner: Record<string, { id: string; title: string; steps: string[]; severity: number; href?: string; kind?: Recommendation["contentKind"] }> = {
     description: { id: "description", title: "Write a clear business description", severity: 47, kind: "description", steps: ["Write 300 to 600 characters about who you are, your main services and the area you serve.", "Do not add links, offers or prices; Google does not allow them in the description.", "Paste it into your Google Business Profile and tick it in the checklist."] },
@@ -309,8 +308,9 @@ export function recentChanges(d: GrowthData): Change[] {
   const [g1, ...older] = d.places.scans;
   const g2 = g1 ? older.find((s) => sameSeries(s, g1)) : undefined;
   if (g1 && g2) {
-    const t = (s: typeof g1) => s.ranks.filter((r) => r !== null && r <= 3).length;
-    if (t(g1) !== t(g2)) out.push({ text: `Top 3 for “${g1.keyword}” at ${t(g1)} of ${g1.ranks.length} points, ${t(g1) > t(g2) ? "up" : "down"} from ${t(g2)}`, direction: t(g1) > t(g2) ? "up" : "down", at: g1.at });
+    // Only the points Google answered both times, so a failed request never looks like a change.
+    const both = overlap(g1, g2), now = top3Count(both.now), was = top3Count(both.before);
+    if (now !== was) out.push({ text: `Top 3 for “${g1.keyword}” at ${now} of ${both.points} points, ${now > was ? "up" : "down"} from ${was}`, direction: now > was ? "up" : "down", at: g1.at });
   }
   const [s1, ...olderSnaps] = d.places.competitors ?? [];
   const s2 = s1 ? olderSnaps.find((s) => s.query === s1.query) : undefined;
@@ -351,7 +351,11 @@ export function buildGrowth(d: GrowthData): GrowthView {
 /** The recommendations to show: Claude's, if they were made from exactly this data, otherwise the rules. */
 export function currentRecommendations(view: GrowthView, growth: GrowthState): { recs: Recommendation[]; source: "ai" | "rules"; stale: boolean } {
   const c = growth.cache;
-  if (c && c.fingerprint === view.fingerprint && c.source === "ai") return { recs: c.recs, source: "ai", stale: false };
+  if (c && c.fingerprint === view.fingerprint && c.source === "ai") {
+    // Links follow the current pages, also for recommendations cached before a page moved.
+    const href = new Map(view.candidates.map((x) => [x.id, x.href]));
+    return { recs: c.recs.map((r) => ({ ...r, href: href.get(r.id) ?? r.href })), source: "ai", stale: false };
+  }
   return { recs: view.rules, source: "rules", stale: !c || c.fingerprint !== view.fingerprint };
 }
 

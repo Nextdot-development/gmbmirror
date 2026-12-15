@@ -133,11 +133,11 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
           {view.competitor ? (
             <>
               <ul className="body-6 mt-3 flex flex-col gap-2">{view.competitor.lines.map((l) => <li key={l}>{l}</li>)}</ul>
-              <Source>competitor comparison, {fmtDate(view.competitor.snapshot.at)}. Counts only; open the Google profile page for the full table.</Source>
+              <Source>competitor comparison, {fmtDate(view.competitor.snapshot.at)}. Counts only; open Local visibility for the full table.</Source>
             </>
           ) : (
             <p className="body-6 mt-3 text-muted">
-              No comparison yet. {b.placeId ? <Link href="/app/google-profile" className="underline">Compare with competitors</Link> : <Link href="/app/settings" className="underline">Add your Google Place ID</Link>} to see where nearby businesses are ahead.
+              No comparison yet. {b.placeId ? <Link href="/app/local-visibility" className="underline">Compare with competitors</Link> : <Link href="/app/settings" className="underline">Add your Google Place ID</Link>} to see where nearby businesses are ahead.
             </p>
           )}
         </section>

@@ -139,7 +139,7 @@ test("issues and evidence come from stored data, with competitor counts as extra
   assert.ok(reviews.evidence.includes("Profile audit on 18 Nov 2026: Google shows 5 to 19 reviews."));
   assert.ok(reviews.evidence.some((e) => e.includes("9 of the 10 businesses compared have more reviews")));
   assert.ok(v.candidates.find((c) => c.id === "website")!.evidence.some((e) => e.includes("8 of the 10 businesses compared show a website")));
-  assert.ok(v.candidates.find((c) => c.id === "local_rank")!.evidence[0].includes("in the top 3 at 1 of 9 points, not in the top 20 at 2"));
+  assert.ok(v.candidates.find((c) => c.id === "local_rank")!.evidence[0].includes("in the top 3 at 1 of 9 points, not in the results at 2"));
   assert.equal(v.health?.measured, 4);
   // Sorted by severity, highest first.
   assert.deepEqual([...v.candidates].sort((a, b) => b.severity - a.severity).map((c) => c.id), ids);
@@ -178,9 +178,9 @@ test("recent changes compare like with like and never invent history", () => {
     places: {
       profileScores: [{ score: 70, at: "2026-11-19T00:00:00Z" }, { score: 55, at: "2026-11-10T00:00:00Z" }],
       scans: [
-        { id: "a", keyword: "hospital", radiusKm: 3, ranks: [1, 1, 1, 2, 1, 2, 5, 5, 5], at: "2026-11-19T00:00:00Z" },
+        { id: "a", source: "places_new", keyword: "hospital", maxKm: 3, ranks: [1, 1, 1, 2, 1, 2, 5, 5, 5], at: "2026-11-19T00:00:00Z" },
         { id: "b", keyword: "clinic", radiusKm: 3, ranks: Array(9).fill(1), at: "2026-11-15T00:00:00Z" },
-        { id: "c", keyword: "hospital", radiusKm: 3, ranks: [9, 9, 9, 9, 1, 9, 9, 9, 9], at: "2026-11-10T00:00:00Z" },
+        { id: "c", source: "places_new", keyword: "hospital", maxKm: 3, ranks: [9, 9, 9, 9, 1, 9, 9, 9, 9], at: "2026-11-10T00:00:00Z" },
       ],
     },
   }));

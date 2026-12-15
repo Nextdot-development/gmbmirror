@@ -26,10 +26,9 @@ async function runAudit(page: Page) {
 
 async function runGrid(page: Page, ranks: (number | null)[]) {
   await placesMode({ grid: ranks });
-  await page.goto("/app/google-profile");
+  await page.goto("/app/local-visibility");
   await page.locator("#g-keyword").fill("hospital");
-  await page.locator("#g-radius").selectOption("3");
-  await submit(page, section(page, "grid-h").getByRole("button", { name: "Run grid scan" }));
+  await submit(page, section(page, "grid-h").getByRole("button", { name: "Scan my area" }));
   await expect(section(page, "grid-h")).toContainText("Scan saved");
 }
 
@@ -71,6 +70,7 @@ test("hospital: category, verified checklist, competitor gaps, rank history, Cla
   await expect(checklistRow(page, "Website is listed")).toContainText(/Checked \d+ \w+ \d{4}/);
 
   // Competitors: a hospital is compared with hospitals, with counted gaps and strengths.
+  await page.goto("/app/local-visibility");
   const cmp = section(page, "cmp-h");
   await submit(page, cmp.getByRole("button", { name: "Compare with competitors" }));
   await expect(cmp).toContainText("“multi-speciality hospitals in Bhubaneswar”");
@@ -83,8 +83,9 @@ test("hospital: category, verified checklist, competitor gaps, rank history, Cla
   await runGrid(page, [5, 5, 5, 5, 1, 5, null, 5, 5]);
   await runGrid(page, [1, 1, 2, 2, 1, 2, 3, 3, 1]);
   await page.reload();
-  await expect(section(page, "grid-h")).toContainText("Top 3 at 9 of 9 points (was 1)");
-  await expect(section(page, "grid-h")).toContainText("In the top 20 at 9 of 9 points (was 8)");
+  await expect(page.getByTestId("verdict")).toContainText("Seen at 25 of 25 spots, top 3 at 25");
+  await expect(page.getByTestId("scan-change")).toContainText("seen ▲ +4, top 3 ▲ +24");
+  await expect(page.getByTestId("head-to-head")).toContainText("You are #3 in this list");
 
   // Dashboard: health from the measures that exist, Claude recommendations made once from this data.
   await mockAI("named");
@@ -97,7 +98,7 @@ test("hospital: category, verified checklist, competitor gaps, rank history, Cla
   await expect(recs.locator("li").first()).toContainText("Claude plan 1 for run_visibility");
   await expect(recs.locator("li").first()).toContainText("No AI visibility check has been run yet."); // evidence from our data
   await expect(section(page, "cmp-h")).toContainText("#3 of 10 Google results for “multi-speciality hospitals in Bhubaneswar”.");
-  await expect(section(page, "chg-h")).toContainText("Top 3 for “hospital” at 9 of 9 points, up from 1");
+  await expect(section(page, "chg-h")).toContainText("Top 3 for “hospital” at 25 of 25 points, up from 1");
   await expect(section(page, "ptrend-h")).toContainText("First measurement");
 
   // Claude saw our derived facts only: no Google names, types or competitor data.
@@ -145,12 +146,14 @@ test("salon: owner-vs-Google conflict, competitor gaps, unusable Claude answer, 
   await expect(checklistRow(page, "Website is listed").getByRole("button", { pressed: false })).toBeVisible();
   await expect(checklistRow(page, "Website is listed")).not.toContainText("differ");
 
+  await page.goto("/app/local-visibility");
   const cmp = section(page, "cmp-h");
   await submit(page, cmp.getByRole("button", { name: "Compare with competitors" }));
   await expect(cmp).toContainText("You are not in the top 10.");
   await expect(cmp).toContainText("You have fewer reviews than 10 of the 10 businesses compared.");
   await expect(cmp).toContainText("You have fewer photos than 10 of the 10 businesses compared.");
   await expect(cmp).toContainText("7 of the 10 businesses compared show a website on Google; yours does not.");
+  await cmp.getByText("See all 10 businesses and details").click();
   await expect(cmp.getByRole("heading", { name: "Recommended actions" })).toBeVisible();
 
   // Claude answers with something that is not usable: the standard recommendations are shown, with a note.
@@ -182,6 +185,7 @@ test("missing Google data: nothing is guessed; Claude failing leaves the dashboa
   await runAudit(page);
   await expect(section(page, "pa-h")).toContainText("0 / 100");
   await expect(section(page, "pa-h")).toContainText("Business status: unknown");
+  await page.goto("/app/local-visibility");
   const cmp = section(page, "cmp-h");
   await submit(page, cmp.getByRole("button", { name: "Compare with competitors" }));
   await expect(cmp).toContainText("No measure where most of them are ahead.");
@@ -217,6 +221,7 @@ test.describe("on a phone", () => {
     await mockAI("named");
     await setBusiness(page, { category: "Hospital", placeId: PLACE.hospital });
     await runAudit(page);
+    await page.goto("/app/local-visibility");
     await submit(page, section(page, "cmp-h").getByRole("button", { name: "Compare with competitors" }));
     await expect(section(page, "cmp-h")).toContainText("Where you are stronger");
     expect(await sideways(page)).toBeLessThanOrEqual(0);

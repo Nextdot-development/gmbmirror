@@ -38,5 +38,5 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/app/:path*", "/login", "/signup", "/forgot-password", "/reset-password", "/auth/:path*", "/api/google/:path*"],
+  matcher: ["/app/:path*", "/login", "/signup", "/forgot-password", "/reset-password", "/auth/:path*", "/api/google/:path*", "/api/local-visibility/:path*"],
 };

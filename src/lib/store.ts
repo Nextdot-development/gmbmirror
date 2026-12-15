@@ -177,9 +177,11 @@ export const db = {
   saveProgress: (s: Scope, g: GuideProgress) => set(s, "guide", g),
 
   getPlaces: (s: Scope) => get<PlacesHistory>(s, "places", { profileScores: [], scans: [] }),
-  savePlaces: (s: Scope, p: PlacesHistory) => set(s, "places", p),
-  /** Read, change and write the listing history as one step (a slow scan cannot overwrite an audit saved meanwhile). */
-  updatePlaces: (s: Scope, fn: (cur: PlacesHistory) => PlacesHistory) => updateKey<PlacesHistory>(s.userId, keyFor(s, "places"), { profileScores: [], scans: [] }, fn),
+  /**
+   * The only way to write the listing history: read, change and write as one step, so an audit, a comparison and a
+   * scan finishing together all stay. Use the functions in places-history.ts. undefined leaves it as it is.
+   */
+  updatePlaces: (s: Scope, fn: (cur: PlacesHistory) => PlacesHistory | undefined) => updateKey<PlacesHistory>(s.userId, keyFor(s, "places"), { profileScores: [], scans: [] }, fn),
   getGrowth: (s: Scope) => get<GrowthState>(s, "growth", { completed: [], drafts: {} }),
   saveGrowth: (s: Scope, g: GrowthState) => set(s, "growth", g),
 

@@ -84,7 +84,9 @@ Names are exactly as the code reads them. **Public** means compiled into browser
 | `GBP_API_APPROVED` | no | for Google | `true` once the client exists and Google approved the project. |
 | `GOOGLE_PLACES_API_KEY` | no | for finder, audit, grid | |
 | `ANTHROPIC_API_KEY` | no | yes | `ANTHROPIC_MODEL` optional. |
-| `AI_MONTHLY_CALL_LIMIT`, `GRID_POINTS_PER_DAY`, `GBP_QPM_GUARD` | no | no | Defaults 600, 75, 250. |
+| `AI_MONTHLY_CALL_LIMIT`, `GBP_QPM_GUARD` | no | no | Defaults 600, 250. |
+| `GRID_POINTS_PER_DAY`, `PLACES_REQUESTS_PER_HOUR`, `COMPETITOR_NAMES_PER_HOUR` | no | no | Per user. Defaults 500, 500, 100. A value already set here wins over the default. |
+| `COMPETITOR_NAME_CACHE_SECONDS` | no | **set to `0`** | `0` turns the name cache off. **If unset, the code keeps names in memory for 600 seconds**, which Google's policy does not clearly allow. At most 3600. |
 | `AI_EXTRA_PROVIDERS`, `OPENAI_*`, `GEMINI_*` | no | no | Leave `AI_EXTRA_PROVIDERS` unset (Claude only). |
 | `GOOGLE_SITE_VERIFICATION` | yes (in page HTML, by design) | for verification | Search Console HTML-tag code; proves domain ownership for Google OAuth. |
 | `RESEND_API_KEY` | no | for email | Resend API key (`re_…`, sending access). Without it and `EMAIL_FROM`, no email is sent and the app says so. |

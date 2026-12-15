@@ -127,7 +127,7 @@ test("no results, quota and outage errors, and missing details: clear messages a
 
   await retype(page.locator("#find-name"), "Quota Clinic");
   await findMyBusiness(page);
-  await expect(alert).toContainText("quota or rate limit");
+  await expect(alert).toContainText("Google's own quota");
   await expect(alert).not.toContainText("e2e-places-key");
 
   await retype(page.locator("#find-name"), "Outage Clinic");
@@ -275,14 +275,17 @@ test.describe("history after changing the listing", () => {
     };
     await setGoogleListing(page, PLACE.hospital);
     await runAudit();
+    await page.goto("/app/local-visibility");
     await page.locator("#g-keyword").fill("hospital");
-    await submit(page, page.locator("section", { has: page.locator("#grid-h") }).getByRole("button", { name: "Run grid scan" }));
+    await submit(page, page.locator("section", { has: page.locator("#grid-h") }).getByRole("button", { name: "Scan my area" }));
+    await page.goto("/app/google-profile");
     await expect(audit()).toContainText("100 / 100");
 
     await setGoogleListing(page, PLACE.salon); // asks to replace, then saves
     await page.goto("/app/google-profile");
     await expect(audit()).toContainText("No audits saved yet");
     await expect(page.getByTestId("earlier-listing-history")).toContainText("1 audit, 1 rank scan, 0 comparisons");
+    await page.goto("/app/local-visibility");
     await expect(page.locator("section", { has: page.locator("#grid-h") })).not.toContainText("“hospital”");
     await page.goto("/app");
     await expect(page.locator("section", { has: page.locator("#ptrend-h") })).toContainText("No profile audits yet");
@@ -298,6 +301,7 @@ test.describe("history after changing the listing", () => {
     await page.goto("/app/google-profile");
     await expect(audit().getByRole("img", { name: /Profile audit score over time/ })).toHaveAttribute("aria-label", /^Profile audit score over time: \d+ \w+ \d{4} 100$/); // only the hospital's audit
     await expect(page.getByTestId("earlier-listing-history")).toContainText("1 audit, 0 rank scans");
+    await page.goto("/app/local-visibility");
     await expect(page.locator("section", { has: page.locator("#grid-h") })).toContainText("“hospital”");
   });
 });

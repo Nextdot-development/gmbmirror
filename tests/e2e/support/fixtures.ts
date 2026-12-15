@@ -94,16 +94,29 @@ export async function setGoogleListing(page: Page, placeId: string) {
 
 /**
  * Changes what the Places stand-in returns: improved salon data, the rank at each grid point (9 values for 3x3, 25 for
- * 5x5), or `shift`, which changes which neighbouring businesses lead the grid results.
+ * 5x5), or `shift`, which changes which neighbouring businesses lead the grid results. `failCells`: grid points (0 to 24) whose search fails.
  */
-export async function placesMode(opts: { improved?: boolean; grid?: (number | null)[]; reset?: boolean; shift?: number }) {
+export async function placesMode(opts: { improved?: boolean; grid?: (number | null)[]; reset?: boolean; shift?: number; failCells?: number[]; quotaCells?: number[]; names?: "" | "quota" | "slow" }) {
   const q = new URLSearchParams();
   if (opts.reset) q.set("reset", "1");
+  if (opts.names !== undefined) q.set("names", opts.names);
+  if (opts.quotaCells) q.set("quotaCells", opts.quotaCells.join(","));
+  if (opts.failCells) q.set("failCells", opts.failCells.join(","));
   if (opts.shift !== undefined) q.set("shift", String(opts.shift));
   if (opts.improved !== undefined) q.set("improved", opts.improved ? "1" : "0");
   if (opts.grid) q.set("grid", opts.grid.map((g) => (g === null ? "null" : String(g))).join(","));
   const r = await fetch(`${MOCK}/places-mode?${q}`);
   expect(r.ok).toBe(true);
+}
+
+/** The competitor names read from the Places stand-in since the last reset. */
+export async function nameReads(): Promise<{ id: string; mask: string }[]> {
+  return (await fetch(`${MOCK}/places-names`)).json();
+}
+
+/** The grid searches the Places stand-in received, in order. */
+export async function gridSearches(): Promise<{ textQuery: string; mask: string; languageCode?: string; regionCode?: string; includePureServiceAreaBusinesses?: boolean; locationBias: { circle: { center: { latitude: number; longitude: number }; radius: number } } }[]> {
+  return (await fetch(`${MOCK}/places-grid`)).json();
 }
 
 /** Set what the mock Claude answers to visibility questions. Also clears its call log. */

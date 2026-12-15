@@ -7,16 +7,14 @@ import { currentProfile, fetchLocations, gbpStatus, INSIGHTS_MAX_AGE_MS, live, r
 import { checklistRows, STALE_DAYS, type ChecklistStatus } from "@/lib/checklist";
 import { historyFor, otherListings } from "@/lib/listing-history";
 import { categoryQuery } from "@/lib/places";
-import { gridPointsPerDay } from "@/lib/grid";
-import { gridPointsUsed } from "@/lib/grid-server";
-import { ExplainCompetitors, ExplainInsights, InsightsRefresh } from "@/components/forms";
+import { ExplainInsights, InsightsRefresh } from "@/components/forms";
 import { ConnectionNotices, GoogleConnectionPanel, type ConnectParams } from "@/components/GoogleConnection";
 import { toggleAuditAction } from "@/app/actions";
 import { fmtDate, fmtDateTime, Source, TrendBars } from "@/components/bits";
 import { BusinessProfileOverview, InsightsPanel } from "@/components/BusinessProfile";
 import { CheckCircle, Circle } from "@phosphor-icons/react/dist/ssr";
 import { ReviewShare } from "@/components/ReviewShare";
-import { Competitors, ProfileAudit, RankGrid } from "@/components/Places";
+import { ProfileAudit } from "@/components/Places";
 import type { Business } from "@/lib/types";
 
 /** Short, neutral review request. The same message goes to every customer, whatever their experience. */
@@ -53,11 +51,10 @@ const STATUS: Record<ChecklistStatus, { t: string; c: string }> = {
 
 export default async function GooglePage({ searchParams }: { searchParams: Promise<ConnectParams> }) {
   const sp = await searchParams;
-  const { user, scope, business: initial } = await requireBusiness(["google", "places", "share_events", "gbp_scores"]);
+  const { scope, business: initial } = await requireBusiness(["google", "places", "share_events", "gbp_scores"]);
   // Reads that no Google step below can change start now and run alongside them.
   const sharesP = db.getLocal<Record<string, Record<string, number>>>(scope, "share_events", {});
   const placesP = db.getPlaces(scope);
-  const usedP = gridPointsUsed(user.id);
   let google = await db.getGoogle(scope);
   const before = gbpStatus(google);
   // Locations are listed only when one must be chosen, or the owner asked to change it (saves Google requests).
@@ -77,11 +74,11 @@ export default async function GooglePage({ searchParams }: { searchParams: Promi
   const reviewLink = b.placeId ? `https://search.google.com/local/writereview?placeid=${encodeURIComponent(b.placeId)}` : null;
   // The profile score history is read after the sync above, which may have added to it. A larger QR copy is for
   // printing; the browser adds the business name and saves it as a PNG.
-  const [qr, printQr, gbpScores, shares, allPlaces, used] = await Promise.all([
+  const [qr, printQr, gbpScores, shares, allPlaces] = await Promise.all([
     reviewLink ? QRCode.toDataURL(reviewLink, { margin: 2, width: 192 }) : null,
     reviewLink ? QRCode.toDataURL(reviewLink, { margin: 1, width: 800 }) : null,
     db.getLocal<{ at: string; score: number; location: string }[]>(scope, "gbp_scores", []),
-    sharesP, placesP, usedP,
+    sharesP, placesP,
   ]);
   const share = reviewLink ? reviewMessage(b, reviewLink) : null;
   const placesOn = env.placesConfigured();
@@ -94,8 +91,6 @@ export default async function GooglePage({ searchParams }: { searchParams: Promi
   const auditChanges = a1?.items && a2?.items
     ? AUDIT_POINTS.map((i) => ({ ...i, before: a2.items![i.key] ?? 0, after: a1.items![i.key] ?? 0 })).map((i) => ({ ...i, diff: i.after - i.before })).filter((i) => i.diff !== 0)
     : [];
-  // The daily allowance is about cost, so it counts every scan of every location and listing.
-  const pointsLeft = Math.max(0, gridPointsPerDay() - used);
   const placesNote = !placesOn
     ? "Live Google data needs GOOGLE_PLACES_API_KEY on the server. Ask whoever runs this app to add it."
     : !b.placeId
@@ -136,28 +131,6 @@ export default async function GooglePage({ searchParams }: { searchParams: Promi
             </p>
           ) : null}
         </div>
-      </section>
-
-      <section className="card" aria-labelledby="cmp-h">
-        <h2 id="cmp-h" className="heading-6">Competitor comparison</h2>
-        <p className="body-6 mb-4 mt-1 text-muted">The top 10 Google results for your category in {b.location}, side by side with you.</p>
-        {placesNote ? <p className="hint">{placesNote}</p> : <Competitors placeId={b.placeId!} />}
-        {!placesNote && places.competitors?.[0] ? (
-          <div className="mt-5 border-t border-line pt-4" data-testid="competitor-explanation">
-            {places.competitors[0].explanation ? (
-              <div className="panel-soft p-4">
-                <p className="body-6">{places.competitors[0].explanation}</p>
-                <p className="caption-5 mt-1 text-muted">Written by Claude from the comparison counts of {fmtDate(places.competitors[0].at)}. An interpretation, not data from Google.</p>
-              </div>
-            ) : <ExplainCompetitors />}
-          </div>
-        ) : null}
-      </section>
-
-      <section className="card" aria-labelledby="grid-h">
-        <h2 id="grid-h" className="heading-6">Local rank grid</h2>
-        <p className="body-6 mb-4 mt-1 text-muted">Where you appear for a search phrase from 9 or 25 points around your business, and who ranks around you. Results are approximate.</p>
-        {placesNote ? <p className="hint">{placesNote}</p> : <RankGrid scans={places.scans} pointsLeft={pointsLeft} allowance={gridPointsPerDay()} keywords={b.keywords ?? []} />}
       </section>
 
       <section id="audit" className="card scroll-mt-8" aria-labelledby="audit-h">

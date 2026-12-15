@@ -2,11 +2,12 @@
 import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { Gauge, MapPinArea, ChatCircleText, Megaphone, MagnifyingGlass, ListChecks, GearSix, CaretRight, Storefront, FileText } from "@phosphor-icons/react";
+import { Gauge, MapPinArea, ChatCircleText, Megaphone, MagnifyingGlass, ListChecks, GearSix, CaretRight, MapTrifold, Storefront, FileText } from "@phosphor-icons/react";
 
 const ITEMS = [
   { href: "/app", label: "Dashboard", icon: Gauge },
   { href: "/app/google-profile", label: "Google profile", icon: MapPinArea },
+  { href: "/app/local-visibility", label: "Local visibility", icon: MapTrifold },
   { href: "/app/reviews", label: "Reviews", icon: ChatCircleText },
   { href: "/app/posts", label: "Posts", icon: Megaphone },
   { href: "/app/ai-visibility", label: "AI visibility", icon: MagnifyingGlass },
