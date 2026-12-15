@@ -2,7 +2,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { db } from "./store";
 import { env } from "./env";
-import { pgCancel, pgClaimNext, pgEnqueue, pgFinish, pgListJobs } from "./jobs-pg";
+import { pgCancel, pgClaimNext, pgEnqueue, pgFinish, pgListJobs, pgPruneJobs } from "./jobs-pg";
 import { runAsAiUser } from "./ai-usage";
 import type { Job, JobKind, JobStatus } from "./types";
 
@@ -33,6 +33,9 @@ export async function listJobs(userId: string, loc?: string): Promise<Job[]> {
   return loc ? all.filter((j) => j.loc === loc) : all;
 }
 
+/** Deletes old finished jobs (PostgreSQL; the demo list is limited by its length, see update). */
+export const pruneJobs = async (at?: Date): Promise<number> => (env.mode() === "supabase" ? pgPruneJobs(at) : 0);
+
 /**
  * Applies a change to the stored job list as one atomic step (the store's read-change-write, see updateKey): no other
  * change in this process can land between reading the list and writing it. That is what makes claiming a job safe:
@@ -49,17 +52,24 @@ async function update(userId: string, fn: (jobs: Job[]) => Job[]): Promise<Job[]
   });
 }
 
-export type NewJob = { kind: JobKind; loc: string; key: string; runAt: Date; payload?: Record<string, string>; maxAttempts?: number };
+export type NewJob = {
+  kind: JobKind; loc: string; key: string; runAt: Date; payload?: Record<string, string>; maxAttempts?: number;
+  /**
+   * Set by the planner, which asks for the same recurring jobs every minute: a key that failed for good is not queued
+   * again. (Its retries happen before that, inside the job.) Left out for work the owner asks for, which may be repeated.
+   */
+  once?: boolean;
+};
 
 /**
  * Queues a job unless one with the same key is already queued, running or waiting (that one is returned), or has
- * already succeeded (also returned: a key is done once).
+ * already succeeded (also returned: a key is done once). With `once`, a job that failed for good counts too.
  */
 export async function enqueue(userId: string, j: NewJob): Promise<Job> {
   if (env.mode() === "supabase") return pgEnqueue(userId, j);
   let result!: Job;
   await update(userId, (jobs) => {
-    const existing = jobs.find((x) => x.key === j.key && (LIVE.includes(x.status) || x.status === "succeeded"));
+    const existing = jobs.find((x) => x.key === j.key && (LIVE.includes(x.status) || x.status === "succeeded" || (j.once && x.status === "failed")));
     if (existing) {
       result = existing;
       return jobs;

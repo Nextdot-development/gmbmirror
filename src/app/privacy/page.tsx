@@ -133,7 +133,7 @@ export default function Privacy() {
           ["Account and business data, your content", "Until you delete it, delete your business data, or delete your account."],
           ["Google tokens, chosen location, profile copy, performance data", "While Google is connected. Deleted when you disconnect or delete your data or account."],
           ["Monthly reports", "The last 24 months per location."],
-          ["Histories", "Reply history: last 20 changes per review. Automation log: last 200 entries. Job log: last 30 entries per job. Listing scans: last 30 per location; map coordinates that come from Google are deleted from them within 30 days. Email log: last 50 emails."],
+          ["Histories", "Reply history: last 20 changes per review. Automation log: last 200 entries. Job log: last 30 entries per job. Listing scans: last 30 per location; map coordinates that come from Google are deleted from them within 30 days. Other businesses seen in a scan are saved as Google place IDs only, without names, counts or positions. Record of each scan (phrase, time, outcome): 90 days. Finished background jobs: about 90 days, failed ones about 180 days; the latest of each kind is kept. Email log: last 50 emails."],
           ["Rate-limit records (may include your IP or email)", "Deleted within a day after their time window ends."],
           ["Backups and provider logs", "For the periods set by Supabase (backups) and Vercel and Resend (logs) for the plans we use; deleted data disappears from them when they expire."],
         ]} />

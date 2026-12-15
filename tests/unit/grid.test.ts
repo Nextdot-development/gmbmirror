@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { averagePosition, conclusive, distanceKm, dropExpiredCoordinates, failedCount, foundCount, GRID_MAX_KM, gridLeaders, gridOffsets, gridPoints, gridPointsPerDay, gridSize, leaderMovement, measuredCount, notFoundCount, overlap, parsePoint, pointsUsed, previousOf, sameSeries, scanRequests, top3Count, validPoint } from "@/lib/grid";
+import { averagePosition, conclusive, distanceKm, dropExpiredCoordinates, failedCount, foundCount, GRID_MAX_KM, gridLeaders, gridOffsets, gridPoints, gridPointsPerDay, gridSize, measuredCount, notFoundCount, overlap, parsePoint, pointsUsed, previousOf, sameSeries, scanRequests, storedLeaders, top3Count, validPoint } from "@/lib/grid";
 import type { GridPoint, GridScan } from "@/lib/types";
 
 const scan = (over: Partial<GridScan>): GridScan => ({ id: "s", keyword: "skin clinic", radiusKm: 3, ranks: Array(9).fill(5), at: "2026-11-20T10:00:00Z", ...over });
@@ -134,12 +134,6 @@ test("grid leaders: who is most often in the top 3, from the result lists only, 
   assert.equal(gridLeaders(Array(25).fill(Array.from({ length: 20 }, (_, i) => `P${i}`)), "me").length, 5, "at most 5");
 });
 
-test("grid competitor movement: gained, lost, new and dropped out, only when both scans recorded competitors", () => {
-  const prev = scan({ id: "p", leaders: [{ id: "A", top3: 5, found: 9, avg: 2 }, { id: "B", top3: 3, found: 9, avg: 3 }, { id: "C", top3: 2, found: 8, avg: 4 }] });
-  const now = scan({ id: "n", leaders: [{ id: "A", top3: 7, found: 9, avg: 1.5 }, { id: "B", top3: 1, found: 9, avg: 5 }, { id: "D", top3: 2, found: 6, avg: 6 }] });
-  const m = leaderMovement(now, prev)!;
-  assert.deepEqual(m.moves.map((x) => [x.id, x.change]), [["A", "up"], ["B", "down"], ["D", "new"]]);
-  assert.deepEqual(m.left.map((x) => x.id), ["C"]);
-  assert.equal(leaderMovement(now, scan({ id: "old" })), null, "older scans without competitor data are not compared");
-  assert.equal(leaderMovement(now, undefined), null);
+test("what a saved scan keeps of the leaders: IDs, in an order that says nothing about positions", () => {
+  assert.deepEqual(storedLeaders(gridLeaders([["B", "A"], ["B", "C", "A"]], "me")), [{ id: "A" }, { id: "B" }, { id: "C" }]);
 });

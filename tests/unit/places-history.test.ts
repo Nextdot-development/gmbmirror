@@ -68,10 +68,10 @@ test("the daily clean-up removes Google's coordinates after 29 days in every loc
   const day = (n: number) => Date.parse(full.at) + n * 86_400_000;
   // recordScan itself also removes expired ones, judged by the real clock; these are new enough only before that.
   if (Date.now() < day(29)) {
-    await h.expireCoordinates([u], day(28));
+    await h.cleanStoredHistory([u], day(28));
     assert.deepEqual((await db.getPlaces({ userId: u, loc: "main" })).scans[0].centre, centre);
   }
-  await h.expireCoordinates([u], day(29));
+  await h.cleanStoredHistory([u], day(29));
   for (const loc of ["main", "b2"]) {
     const s = (await db.getPlaces({ userId: u, loc })).scans.find((x) => x.id === "s1")!;
     assert.equal(s.centre, undefined);

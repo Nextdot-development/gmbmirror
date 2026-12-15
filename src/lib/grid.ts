@@ -161,8 +161,9 @@ export function pointsFreeAt(scans: Pick<GridScan, "at" | "ranks">[], need: numb
 }
 
 /**
- * The businesses that appear most in the top 3 across the grid (place IDs only, which Google allows storing),
- * from the result lists every point already returns: no extra Google requests. Up to `limit`, best first.
+ * The businesses that appear most in the top 3 across the grid, from the result lists every point already returns: no
+ * extra Google requests. Up to `limit`, best first. The counts are for the page that asked; only the place IDs may be
+ * stored (storedLeaders).
  */
 export function gridLeaders(cells: string[][], ownId: string, limit = 5): GridLeader[] {
   const stat = new Map<string, { top3: number; found: number; sum: number }>();
@@ -182,25 +183,8 @@ export function gridLeaders(cells: string[][], ownId: string, limit = 5): GridLe
     .slice(0, limit);
 }
 
-export type LeaderMove = { id: string; now: GridLeader; before?: GridLeader; change: "new" | "up" | "down" | "same" };
-
-/**
- * How the leading competitors moved since the previous scan of the same series. `left`: businesses that were in the
- * previous top list and are not now. Only computed when both scans recorded competitors at every point: counts over
- * different points cannot be compared.
- */
-export function leaderMovement(latest: GridScan, previous: GridScan | undefined): { moves: LeaderMove[]; left: GridLeader[] } | null {
-  if (!latest.leaders || !previous?.leaders || failedCount(latest) || failedCount(previous)) return null;
-  const before = new Map(previous.leaders.map((l) => [l.id, l]));
-  const moves = latest.leaders.map((now): LeaderMove => {
-    const b = before.get(now.id);
-    if (!b) return { id: now.id, now, change: "new" };
-    const d = now.top3 - b.top3 || b.avg - now.avg;
-    return { id: now.id, now, before: b, change: d > 0 ? "up" : d < 0 ? "down" : "same" };
-  });
-  const nowIds = new Set(latest.leaders.map((l) => l.id));
-  return { moves, left: previous.leaders.filter((l) => !nowIds.has(l.id)) };
-}
+/** What a saved scan keeps of its leaders. Sorted by ID, so that the order says nothing about positions either. */
+export const storedLeaders = (leaders: { id: string }[]) => leaders.map(({ id }) => ({ id })).sort((a, b) => a.id.localeCompare(b.id));
 
 export const top3Count = (s: Pick<GridScan, "ranks">) => s.ranks.filter((r) => r !== null && r <= 3).length;
 export const foundCount = (s: Pick<GridScan, "ranks">) => s.ranks.filter((r) => r !== null).length;
@@ -213,8 +197,6 @@ export type GridPattern = {
   level: "strong" | "visible" | "patchy" | "absent";
   centre: Zone; near: Zone; far: Zone;
   sides: Record<"north" | "south" | "east" | "west", Zone>;
-  /** Leaders listed at every measured point: the phrase is dominated by the same businesses across the area. */
-  everywhere: number;
 };
 
 export function gridPattern(s: GridScan): GridPattern {
@@ -230,7 +212,6 @@ export function gridPattern(s: GridScan): GridPattern {
     level: !found ? "absent" : top3Count(s) * 2 >= n ? "strong" : found * 2 >= n ? "visible" : "patchy",
     centre: zone((o) => ring(o) === 0), near: zone((o) => ring(o) === 1), far: zone((o) => ring(o) >= 2),
     sides: { north: zone((o) => o.row > 0), south: zone((o) => o.row < 0), east: zone((o) => o.col > 0), west: zone((o) => o.col < 0) },
-    everywhere: (s.leaders ?? []).filter((l) => l.found === n).length,
   };
 }
 

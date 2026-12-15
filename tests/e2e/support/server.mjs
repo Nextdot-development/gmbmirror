@@ -88,6 +88,7 @@ const base = {
   // One test server serves hundreds of test accounts against a stand-in without quota.
   GBP_QPM_GUARD: "100000",
   GBP_EDITS_PER_MIN: "100000",
+  PLACES_QPM_GUARD: "100000",
   // Google Places stand-in, served by the mock below. Fake key; nothing reaches Google.
   GOOGLE_PLACES_API_KEY: "e2e-places-key",
   GOOGLE_PLACES_BASE_URL: `http://127.0.0.1:${MOCK_PORT}/v1`,
@@ -137,7 +138,8 @@ const HOME = { latitude: 18.52, longitude: 73.85 };
 const freshPlaces = () => ({ improved: false, grid: [2, 2, 2, 2, 1, 2, 2, 2, 2], shift: 0, failCells: [], quotaCells: [], names: "" });
 /** Place Details reads of neighbouring businesses (competitor names), for GET /places-names. */
 let nameReads = [];
-const GOOGLE_429 = { error: { code: 429, status: "RESOURCE_EXHAUSTED", message: "Quota exceeded.", details: [{ reason: "RATE_LIMIT_EXCEEDED", metadata: { quota_unit: "1/min/{project}" } }] } };
+// retryDelay: the app pauses Places requests for everyone that long after a 429. Tests wait it out.
+const GOOGLE_429 = { error: { code: 429, status: "RESOURCE_EXHAUSTED", message: "Quota exceeded.", details: [{ reason: "RATE_LIMIT_EXCEEDED", metadata: { quota_unit: "1/min/{project}" } }, { retryDelay: "1s" }] } };
 let placesMode = freshPlaces();
 let gridSearches = [];
 /** Text searches the business finder made, for tests to read with GET /places-finds. */
@@ -169,7 +171,7 @@ function fixture(id) {
 // Business finder scenarios, chosen by the words searched.
 function findResults(query) {
   const q = query.toLowerCase();
-  if (q.includes("quota")) return { status: 429, body: { error: { code: 429, status: "RESOURCE_EXHAUSTED", message: "Quota exceeded.", details: [{ reason: "RATE_LIMIT_EXCEEDED" }] } } };
+  if (q.includes("quota")) return { status: 429, body: GOOGLE_429 };
   if (q.includes("outage")) return { status: 503, body: { error: { code: 503, status: "UNAVAILABLE", message: "The service is unavailable." } } };
   if (q.includes("nothing")) return { status: 200, body: {} };
   if (q.includes("zzq")) return { status: 200, body: { places: [{ id: "ChIJe2eOther000001", displayName: { text: "Wellness Clinic" }, formattedAddress: "Swargate, Pune" }, { id: "ChIJe2eOther000002", displayName: { text: "Vishwanand Wellness" }, formattedAddress: "Kothrud, Pune" }] } };

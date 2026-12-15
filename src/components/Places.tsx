@@ -176,7 +176,7 @@ export function VisibilityGrid({ scans, pointsLeft, allowance, keywords = [], ow
         Checks {points} spots within {GRID_MAX_KM} km of you. {Math.floor(pointsLeft / points)} of {Math.floor(allowance / points)} scans left today. An estimate from Google Places, not your Google Maps ranking.
       </p>
       <div className="mt-2"><Msg state={s} /></div>
-      {latest ? <ScanResult scans={scans} readNow={s.scanId === latest.id} onPhrase={(k) => { setKeyword(k); keywordRef.current?.focus(); }} /> : null}
+      {latest ? <ScanResult scans={scans} readNow={s.scanId === latest.id} live={s.scanId === latest.id ? s.leaders : undefined} onPhrase={(k) => { setKeyword(k); keywordRef.current?.focus(); }} /> : null}
       {latest ? <GoogleMapsAttribution /> : null}
     </div>
   );

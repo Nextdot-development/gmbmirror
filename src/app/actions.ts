@@ -12,32 +12,31 @@ import { db, type Scope } from "@/lib/store";
 import { aiGrowthRecommendations, draftActionContent, draftPost, draftPostVariants, draftReply, explainCompetitors, explainInsights, METHODOLOGY, readScan, runVisibility, visibilityFixes, type ReplyVariant } from "@/lib/ai";
 import { classifyReview, defaultAutomation, replyIssues } from "@/lib/review-safety";
 import { logAutomation } from "@/lib/job-handlers";
-import { buildMonthlyReport } from "@/lib/reports";
+import { buildMonthlyReport, savedReports } from "@/lib/reports";
 import { loadGrowth } from "@/lib/growth-server";
 import { medicalWarnings } from "@/lib/medical";
 import { revokeGoogle, sameGrant } from "@/lib/google";
-import { currentProfile, directorySource, discoverLocations, fetchLocations, findReview, live, locationFields, refreshDirectory, refreshInsights, syncBusinessFromGoogle, withGoogle } from "@/lib/gbp";
+import { directorySource, discoverLocations, fetchLocations, findReview, live, locationFields, refreshDirectory, refreshInsights, syncBusinessFromGoogle, withGoogle } from "@/lib/gbp";
 import { REPLY_MAX_BYTES, updateReply } from "@/lib/gbp-api";
 import { publishPost, scheduleKey, schedulePrefix } from "@/lib/post-publish";
 import { cancelJobs, cancelLocationJobs, cancelMatching, enqueue } from "@/lib/jobs";
 import { env } from "@/lib/env";
 import { BRAND } from "@/lib/brand";
 const BRAND_EMAIL = BRAND.email;
-import { clearShared, clientIp, gridLimit, hourlyLimitMessage, LIMITS, peekShared, placesLimit, refundShared, takeShared, waitMessage } from "@/lib/ratelimit";
+import { clearShared, clientIp, LIMITS, peekShared, placesBudget, refundShared, takeShared, waitMessage } from "@/lib/ratelimit";
 import { recognisedDevice, rememberDevice } from "@/lib/device";
 import { AUDIT_ITEMS, CATEGORIES, categoryInfo, CHATGPT_PREPARE } from "@/lib/business";
 import { defaultCategory, forgetGoogleValues } from "@/lib/business-sync";
 import type { GbpLocation } from "@/lib/gbp-api";
-import type { Business, GoogleConnection, GoogleVerdict, GridScan, MonthlyReport, PostDraft, ReplyDraft, ReplyHistoryEntry } from "@/lib/types";
+import type { Business, GoogleConnection, GoogleVerdict, GridLeader, PostDraft, ReplyDraft, ReplyHistoryEntry } from "@/lib/types";
 import { metricsForHistory } from "@/lib/competition";
 import { historyFor } from "@/lib/listing-history";
-import { recordAudit, recordComparison, recordExplanation, recordOwnCentre, recordReading, recordScan, relabelHistory } from "@/lib/places-history";
+import { recordAudit, recordComparison, recordExplanation, recordOwnCentre, recordReading, relabelHistory } from "@/lib/places-history";
+import { runVisibilityScan } from "@/lib/visibility-scan";
 import { dashboardReturn } from "@/lib/return-to";
-import { categoryQuery, competitors, findPlaces, isNotFound, placeSummary, profileAudit, scanGrid, validPlaceId, type AuditItem, type PlaceSummary } from "@/lib/places";
-import { conclusive, GRID_LANGUAGE, GRID_MAX_KM, GRID_REGION, GRID_SIZE, gridPointsPerDay, parsePoint, previousOf } from "@/lib/grid";
+import { categoryQuery, competitors, findPlaces, isNotFound, placeSummary, profileAudit, validPlaceId, type AuditItem, type PlaceSummary } from "@/lib/places";
+import { conclusive, GRID_SIZE, parsePoint, previousOf } from "@/lib/grid";
 import { scanFacts } from "@/lib/grid-insight";
-import { CentreNeeded, gridCentre } from "@/lib/grid-centre";
-import { gridRefusal } from "@/lib/grid-server";
 import { labelMatches, type DiscoveryMatch } from "@/lib/discovery";
 
 export type FormState = {
@@ -1001,11 +1000,6 @@ export async function deleteInsightAction(_: FormState, fd: FormData): Promise<F
 }
 
 /* ---------------- Google Places ---------------- */
-async function placesBudget(userId: string, cost = 1): Promise<string | null> {
-  const key = `places:${userId}`, limit = placesLimit();
-  return (await takeShared(key, limit, cost)).ok ? null : hourlyLimitMessage("Google Places requests", key, limit, cost);
-}
-
 /** Business finder: up to 5 Google listings for a name, city and optional state, labelled for the owner to choose from. */
 export async function searchPlacesAction(name: string, city: string, state = ""): Promise<{ error?: string; note?: string; matches?: DiscoveryMatch[] }> {
   const { user, scope } = await requireScope();
@@ -1152,48 +1146,17 @@ export async function explainCompetitorsAction(): Promise<FormState> {
   }
 }
 
-export type GridState = { error?: string; ok?: string; needsCentre?: boolean; scanId?: string };
+export type GridState = { error?: string; ok?: string; needsCentre?: boolean; scanId?: string; /** Who leads around the owner, with counts: for this page view only, never stored. */ leaders?: GridLeader[] };
 
-/**
- * Runs a visibility grid scan: 25 points, none farther than 3 km from the business. Cost controls: a daily allowance
- * of grid points per user (all locations together, counted from saved scans), and an hourly limit on grid searches.
- */
+/** The owner's scan button. Everything about the scan itself is in visibility-scan.ts, shared with background jobs. */
 export async function rankScanAction(_: GridState, fd: FormData): Promise<GridState> {
-  const { user, scope } = await requireScope();
-  const keyword = String(fd.get("keyword") ?? "").trim();
-  if (keyword.length < 2 || keyword.length > 80) return { error: "Enter a search phrase of 2 to 80 characters, for example: skin clinic." };
-  // A current copy of the Business Profile (it may hold the map position); this can also update the listing.
-  const { conn } = await currentProfile(scope);
-  const b = await db.getBusiness(scope);
-  if (!b?.placeId || !validPlaceId(b.placeId)) return { error: "Add your Google Place ID in Settings first." };
-  const points = GRID_SIZE ** 2;
-  const allowance = gridPointsPerDay();
-  const { used, error: full } = await gridRefusal(user.id, points, allowance);
-  if (full) return { error: full };
-  // The 25 searches have their own hourly limit, checked first and counted only once the middle is known. Finding the
-  // middle is one ordinary Places request.
-  const gridKey = `grid:${user.id}`, hourly = gridLimit(allowance, points);
-  if (!(await peekShared(gridKey, hourly, points)).ok) return { error: await hourlyLimitMessage("grid searches", gridKey, hourly, points) };
-  const wait = await placesBudget(user.id);
-  if (wait) return { error: wait };
-  try {
-    const profile = live(conn) && conn.profile?.location === conn.locationName ? conn.profile : undefined;
-    const { centre, source, requests } = await gridCentre(b.placeId, profile, (await db.getPlaces(scope)).ownCentre);
-    if (!(await takeShared(gridKey, hourly, points)).ok) return { error: await hourlyLimitMessage("grid searches", gridKey, hourly, points) };
-    const r = await scanGrid(b.placeId, keyword, centre);
-    const scanId = randomUUID();
-    await recordScan(scope, {
-      id: scanId, keyword, size: GRID_SIZE, maxKm: GRID_MAX_KM, at: new Date().toISOString(), placeId: b.placeId,
-      source: "places_new", language: GRID_LANGUAGE, region: GRID_REGION, centreSource: source, centre, points: r.points, ranks: r.ranks, leaders: r.leaders,
-    });
-    revalidatePath("/app/local-visibility");
-    const why = r.points.some((p) => p.error === "quota") ? "Google's own quota ran out (not your GMBmirror limit), so" : "Google did not answer, so";
-    const failed = r.failed ? ` ${why} ${r.failed} of ${points} spots were not measured and are marked "?".` : "";
-    const left = Math.floor(Math.max(0, allowance - used - points) / points);
-    return { scanId, ok: `Scan saved.${failed} ${left} scan${left === 1 ? "" : "s"} left today.` };
-  } catch (e) {
-    return { error: e instanceof Error ? e.message : "The scan failed.", needsCentre: e instanceof CentreNeeded };
-  }
+  const { scope } = await requireScope();
+  const r = await runVisibilityScan(scope, { keyword: String(fd.get("keyword") ?? ""), trigger: "manual" });
+  if (!r.ok) return { error: r.error, needsCentre: r.reason === "centre" };
+  revalidatePath("/app/local-visibility");
+  const why = r.quota ? "Google's own quota ran out (not your GMBmirror limit), so" : "Google did not answer, so";
+  const failed = r.failed ? ` ${why} ${r.failed} of ${GRID_SIZE ** 2} spots were not measured and are marked "?".` : "";
+  return { scanId: r.scanId, leaders: r.leaders, ok: `Scan saved.${failed} ${r.left} scan${r.left === 1 ? "" : "s"} left today.` };
 }
 
 /** Claude's reading of one saved scan of the current listing. Written once and saved with the scan. */
@@ -1417,7 +1380,7 @@ export async function saveNotificationPrefsAction(_: FormState, fd: FormData): P
 export async function emailReportAction(_: FormState, fd: FormData): Promise<FormState> {
   const { user, scope } = await requireScope();
   if (!emailConfigured()) return { error: "Email is not set up on this server yet, so nothing was sent. Download the PDF instead." };
-  const r = (await db.getLocal<MonthlyReport[]>(scope, "reports", [])).find((x) => x.id === String(fd.get("id") ?? ""));
+  const r = (await savedReports(scope)).find((x) => x.id === String(fd.get("id") ?? ""));
   if (!r) return { error: "Report not found." };
   const budget = await takeShared(`report-email:${user.id}`, LIMITS.reportEmailPerUser);
   if (!budget.ok) return { error: waitMessage("report emails", budget.retryAfterSec) };

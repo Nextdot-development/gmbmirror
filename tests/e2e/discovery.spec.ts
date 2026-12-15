@@ -129,6 +129,7 @@ test("no results, quota and outage errors, and missing details: clear messages a
   await findMyBusiness(page);
   await expect(alert).toContainText("Google's own quota");
   await expect(alert).not.toContainText("e2e-places-key");
+  await page.waitForTimeout(1200); // Google's retry time, during which the app sends it nothing
 
   await retype(page.locator("#find-name"), "Outage Clinic");
   await findMyBusiness(page);

@@ -3,6 +3,7 @@ import { categoryInfo, typeMatchesCategory } from "./business";
 import type { Business, GoogleVerdict } from "./types";
 import { analyseCompetitors, type Comparable } from "./competition";
 import { GRID_LANGUAGE, GRID_REGION, gridLeaders, gridPoints, gridSpacingKm, validPoint } from "./grid";
+import { GOOGLE_QUOTA, pausePlaces, reservePlaces, resetPlacesGuard } from "./places-guard";
 import type { GridLeader, GridPoint, LatLng } from "./types";
 
 /**
@@ -36,13 +37,15 @@ const REASON_HELP: Record<string, string> = {
   BILLING_DISABLED: "Billing is not enabled on the key's Google Cloud project. Link a billing account, then try again.",
 };
 
-/** Google's own quota for the whole project, worded so it is never mistaken for one of our per-user limits. */
-const GOOGLE_QUOTA = "Google's own quota for GMBmirror's Google Cloud project is used up. This is not your GMBmirror limit.";
-/** When to come back, only as far as Google says: its retry delay, or whether the quota is per minute or per day. */
-function quotaHelp(g: GoogleError): string {
+/** Google's retry delay in seconds, and whether the quota is per minute or per day, as far as Google says. */
+function quotaTiming(g: GoogleError): { delay?: number; unit: string } {
   const delay = Number(g.details?.find((d) => d.retryDelay)?.retryDelay?.match(/^(\d+(?:\.\d+)?)s$/)?.[1]);
-  const unit = g.details?.find((d) => d.metadata?.quota_unit)?.metadata?.quota_unit ?? "";
-  const when = delay > 0
+  return { delay: delay > 0 ? delay : undefined, unit: g.details?.find((d) => d.metadata?.quota_unit)?.metadata?.quota_unit ?? "" };
+}
+/** When to come back, only as far as Google says. */
+function quotaHelp(g: GoogleError): string {
+  const { delay, unit } = quotaTiming(g);
+  const when = delay
     ? `Google says to try again in ${Math.ceil(delay)} second${Math.ceil(delay) === 1 ? "" : "s"}.`
     : unit.includes("/min/") ? "It is a per-minute quota, so try again in a minute."
     : unit.includes("/d/") ? "It is a daily quota, so try again tomorrow, or raise it in Google Cloud."
@@ -86,9 +89,12 @@ export class PlacesError extends Error {
 /** Place IDs are opaque tokens; reject anything that could change the URL path. */
 export const validPlaceId = (id: string) => /^[A-Za-z0-9_-]{10,300}$/.test(id);
 
-async function places<T>(path: string, mask: string, body?: unknown): Promise<T> {
+/** `reserved`: the caller has already counted this request with reservePlaces. */
+async function places<T>(path: string, mask: string, body?: unknown, reserved = false): Promise<T> {
   const key = process.env.GOOGLE_PLACES_API_KEY;
   if (!key) throw new Error("Google Places is not set up. Add GOOGLE_PLACES_API_KEY to the server settings.");
+  const method = body ? "search" : "details";
+  if (!reserved) await reservePlaces(method);
   let res: Response;
   try {
     res = await fetch(`${base()}${path}`, {
@@ -109,7 +115,10 @@ async function places<T>(path: string, mask: string, body?: unknown): Promise<T>
     } catch {
       /* no JSON body */
     }
-    throw new PlacesError(res.status, err, key);
+    const failed = new PlacesError(res.status, err, key);
+    const { delay, unit } = quotaTiming(err);
+    if (failed.quota) await pausePlaces(method, delay, unit.includes("/d/"));
+    throw failed;
   }
   try {
     return (await res.json()) as T;
@@ -168,8 +177,8 @@ const comparable = (p: RawPlace): Comparable => ({
   hours: p.photosLimited && !p.regularOpeningHours ? undefined : Boolean(p.regularOpeningHours),
 });
 
-async function textSearch(textQuery: string, mask: string, extra: Record<string, unknown> = {}): Promise<RawPlace[]> {
-  const j = await places<{ places?: RawPlace[] }>("/places:searchText", mask, { textQuery, ...extra });
+async function textSearch(textQuery: string, mask: string, extra: Record<string, unknown> = {}, reserved = false): Promise<RawPlace[]> {
+  const j = await places<{ places?: RawPlace[] }>("/places:searchText", mask, { textQuery, ...extra }, reserved);
   return j.places ?? [];
 }
 
@@ -251,6 +260,8 @@ export class LegacyPlacesError extends Error {
 async function legacy<T extends { status?: string; error_message?: string }>(endpoint: string, params: Record<string, string>): Promise<T> {
   const key = process.env.GOOGLE_PLACES_API_KEY;
   if (!key) throw new Error("Google Places is not set up. Add GOOGLE_PLACES_API_KEY to the server settings.");
+  const method = `old-${endpoint}` as const;
+  await reservePlaces(method);
   const url = new URL(`${LEGACY}/${endpoint}/json`);
   url.search = new URLSearchParams({ ...params, key }).toString();
   let res: Response;
@@ -267,6 +278,7 @@ async function legacy<T extends { status?: string; error_message?: string }>(end
     throw new Error("Google Places sent a response that could not be read. Try again.");
   }
   if (j.status === "OK" || j.status === "ZERO_RESULTS") return j;
+  if (j.status === "OVER_QUERY_LIMIT") await pausePlaces(method, undefined, false);
   throw new LegacyPlacesError(j.status ?? `HTTP ${res.status}`, j.error_message, key);
 }
 
@@ -309,9 +321,10 @@ async function newOrLegacy<T>(modern: () => Promise<T>, older: () => Promise<T>)
   }
 }
 
-/** For tests: forget that the new API was refused. */
+/** For tests: forget that the new API was refused, and the per-minute counts. */
 export function resetPlacesFallback() {
   newApiDeniedUntil = 0;
+  resetPlacesGuard();
 }
 
 /* ---------------- Business discovery (Place ID finder) ---------------- */
@@ -478,8 +491,8 @@ export async function listingPoint(placeId: string, publicAddress = false): Prom
   return !p.pureServiceAreaBusiness && validPoint(at) ? at : null;
 }
 
-/** Our own short label for a failed point. */
-function failure(e: unknown): NonNullable<GridPoint["error"]> {
+/** Our own short label for a failed point or scan. */
+export function placesFailure(e: unknown): NonNullable<GridPoint["error"]> {
   if (e instanceof PlacesError) return e.quota ? "quota" : e.httpStatus >= 400 && e.httpStatus < 500 ? "refused" : "unavailable";
   return e instanceof Error && /in time/.test(e.message) ? "timeout" : "unavailable";
 }
@@ -490,11 +503,14 @@ export type GridResult = { points: GridPoint[]; ranks: (number | null)[]; leader
  * Searches for the keyword at each of the 25 grid points and records where exactly this Place ID is in the returned
  * list: an estimate of local visibility, not a Google Maps ranking. A point Google did not answer is marked failed,
  * never "not found". When Google's quota runs out part-way, no more searches are sent: what was measured is kept and the
- * rest is marked failed. Nothing is retried. Throws Google's error when no point could be measured.
+ * rest is marked failed. Nothing is retried. Throws Google's error when no point could be measured, and PlacesBusy,
+ * with nothing sent, when the 25 searches do not fit in the app's shared per-minute count.
  */
 export async function scanGrid(placeId: string, keyword: string, centre: LatLng): Promise<GridResult> {
   const cells = gridPoints(centre);
   const radius = Math.round(gridSpacingKm() * 1000);
+  // All 25 are counted together, so the guard can refuse a scan but never cut one short.
+  await reservePlaces("search", cells.length);
   const points: GridPoint[] = [];
   const lists: string[][] = [];
   // Five points at a time, so a scan does not send 25 requests to Google at once.
@@ -510,14 +526,14 @@ export async function scanGrid(placeId: string, keyword: string, centre: LatLng)
           regionCode: GRID_REGION,
           includePureServiceAreaBusinesses: true,
           locationBias: { circle: { center: { latitude: lat, longitude: lng }, radius } },
-        });
+        }, true);
         const ids = found.map((x) => x.id);
         lists.push(ids);
         const index = ids.indexOf(placeId);
         return { status: index >= 0 ? "found" : "not_found", ...(index >= 0 ? { rank: index + 1 } : {}), count: ids.length, at: at(), lat, lng };
       } catch (e) {
         errors.push(e);
-        return { status: "failed", error: failure(e), at: at(), lat, lng };
+        return { status: "failed", error: placesFailure(e), at: at(), lat, lng };
       }
     }));
     // Nothing worked in the first five (a wrong key, no quota): the other 20 would fail the same way.

@@ -1,4 +1,5 @@
-import type { PlacesHistory } from "./types";
+import { storedLeaders } from "./grid";
+import type { CompetitorSnapshot, GridScan, MonthlyReport, PlacesHistory } from "./types";
 
 /**
  * Audit, rank-grid and competitor history belongs to the Google listing it was measured for.
@@ -30,4 +31,50 @@ export function otherListings(h: PlacesHistory, placeId?: string) {
 export function tagHistory(h: PlacesHistory, oldId: string): PlacesHistory {
   const tag = <T extends Entry>(e: T): T => (e.placeId ? e : { ...e, placeId: oldId });
   return { ...h, profileScores: h.profileScores.map(tag), scans: h.scans.map(tag), competitors: h.competitors?.map(tag) };
+}
+
+/* ---------------- no competitor history ---------------- */
+
+/**
+ * The history without competitor counts and positions: no history of them is kept. Scans keep place IDs only, and of
+ * the comparisons only the latest per listing and search keeps its counts (older ones keep the owner's own position).
+ * A reading Claude wrote when it was still told competitor counts may repeat them, so it goes too; the owner can ask
+ * for a new one. Applied to everything read and written (store.ts), and to what is stored by the daily clean-up.
+ * Returns the same object when there is nothing to remove.
+ */
+export function withoutCompetitorHistory(h: PlacesHistory): PlacesHistory {
+  let changed = false;
+  const scans = (h.scans ?? []).map((s): GridScan => {
+    if (!s.leaders?.some((l) => Object.keys(l).length > 1)) return s;
+    changed = true;
+    const { reading: _, ...rest } = s;
+    return { ...rest, leaders: storedLeaders(s.leaders) };
+  });
+  const seen = new Set<string>();
+  const competitors = h.competitors?.map((c): CompetitorSnapshot => {
+    const key = `${c.placeId ?? ""}|${c.query}`, latest = !seen.has(key);
+    seen.add(key);
+    if (latest || (!c.metrics.length && !c.explanation)) return c;
+    changed = true;
+    const { explanation: _, ...rest } = c;
+    return { ...rest, metrics: [] };
+  });
+  return changed ? { ...h, scans, ...(competitors ? { competitors } : {}) } : h;
+}
+
+const MOVEMENT_LINE = /^".*" competitors since the scan before: /;
+
+/**
+ * Saved reports without the line that counted how competitors moved. In a report that had it, sentences of Claude's
+ * summary about competitors go too, since they may repeat it. Returns the same list when there is nothing to remove.
+ */
+export function reportsWithoutCompetitorMovement(list: MonthlyReport[]): MonthlyReport[] {
+  let changed = false;
+  const out = list.map((r) => {
+    if (!r.sections.some((s) => s.lines.some((l) => MOVEMENT_LINE.test(l)))) return r;
+    changed = true;
+    const summary = r.summary?.split(/(?<=[.!?])\s+/).filter((x) => !/competitor|rival/i.test(x)).join(" ");
+    return { ...r, sections: r.sections.map((s) => ({ ...s, lines: s.lines.filter((l) => !MOVEMENT_LINE.test(l)) })), ...(r.summary === undefined ? {} : { summary }) };
+  });
+  return changed ? out : list;
 }

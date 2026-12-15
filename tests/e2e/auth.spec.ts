@@ -45,7 +45,7 @@ test.describe("signup", () => {
     await serverValidationOnly(page);
     await fillAuth(page, "not-an-email", "short");
     await submit(page, "Create account");
-    expect(await errorText(page)).toEqual(expect.arrayContaining(["Enter a valid email address.", "Use at least 8 characters."]));
+    await expect.poll(() => errorText(page)).toEqual(expect.arrayContaining(["Enter a valid email address.", "Use at least 8 characters."]));
     await expect(page.locator("#f-email")).toHaveValue("not-an-email");
     await expect(page.locator("#f-password")).toHaveValue("");
 

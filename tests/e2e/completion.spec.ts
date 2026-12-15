@@ -80,7 +80,7 @@ test.describe("visibility grid", () => {
     await reading.getByRole("button", { name: "Use the phrase children's hospital" }).click();
     await expect(page.locator("#g-keyword")).toHaveValue("children's hospital");
 
-    // Competitors from the same results: IDs and counts stored, never names.
+    // Competitors from the same results: counts shown live, only IDs stored.
     const comp = page.getByTestId("grid-competitors");
     await expect(comp.locator("li[data-leader]")).toHaveCount(5);
     const saved = account.data().places.scans[0];
@@ -89,6 +89,9 @@ test.describe("visibility grid", () => {
     expect(saved.points).toHaveLength(25);
     expect(saved.points[0]).toMatchObject({ status: "found", rank: 11, count: 20 });
     expect(saved.leaders).toHaveLength(5);
+    expect(saved.leaders.every((l: object) => Object.keys(l).join() === "id"), "no counts or positions").toBe(true);
+    await expect(comp.locator("li[data-leader]").first()).toContainText("avg #");
+    await expect(comp.locator("[data-you]")).toBeVisible();
     expect(JSON.stringify(saved)).not.toContain("Nearby business");
     // The real names arrive by themselves: one name-only request per business, none of them a grid search.
     const names = comp.locator("[data-name]");
@@ -102,15 +105,17 @@ test.describe("visibility grid", () => {
     const searches = (await gridSearches()).length;
     await page.reload();
     await expect(names).toHaveCount(5);
+    await expect(comp).toContainText("not saved");
+    await expect(comp).not.toContainText("avg #");
     expect(await nameReads()).toHaveLength(read.length);
     expect(await gridSearches()).toHaveLength(searches);
     expect(JSON.stringify(account.data().places)).not.toContain("Nearby business");
 
-    // A second scan of the same series, with other businesses leading: movement is shown.
+    // A second scan of the same series, with other businesses leading: the owner's own movement and the new leaders are shown.
     await placesMode({ grid, shift: 3 });
     await gridScan(page);
     await expect(page.getByTestId("scan-change")).toContainText("seen no change");
-    await expect(comp).toContainText("New");
+    await expect(comp.locator("li[data-leader]").first()).toContainText("avg #");
     await expect(names).toHaveCount(5);
     await expect(comp.getByRole("alert")).toHaveCount(0);
     const all = await nameReads();
@@ -173,6 +178,12 @@ test.describe("visibility grid", () => {
     await expect(page.locator('[data-testid="rank-grid"] > [data-status="found"]')).toHaveCount(19);
     expect(await gridSearches()).toHaveLength(20);
     expect(account.data().places.scans[0].points.filter((x: { error?: string }) => x.error === "quota")).toHaveLength(6);
+    expect(account.data().visibility_scans).toMatchObject([{ status: "succeeded", measured: 19, total: 25, trigger: "manual" }]);
+    // After Google's retry time (1 second here) scans work again.
+    await placesMode({ quotaCells: [] });
+    await page.waitForTimeout(1200);
+    await gridScan(page);
+    await expect(section(page, "grid-h")).toContainText("Scan saved. 18 scans left today.");
   });
 
   test("a point Google did not answer is not shown as not found, and neither gets a position", async ({ page, account }) => {

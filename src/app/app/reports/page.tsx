@@ -7,7 +7,7 @@ import { CreateReportForm, EmailReportForm } from "@/components/forms";
 import { ShowMore, shownCount } from "@/components/ShowMore";
 import { emailConfigured } from "@/lib/email";
 import { fmtDateTime } from "@/components/bits";
-import type { MonthlyReport } from "@/lib/types";
+import { savedReports } from "@/lib/reports";
 
 export const metadata: Metadata = { title: "Reports" };
 
@@ -18,7 +18,7 @@ const REPORTS_STEP = 6;
 export default async function Reports({ searchParams }: { searchParams: Promise<{ view?: string; show?: string }> }) {
   const sp = await searchParams;
   const { user, scope, business: b } = await requireBusiness(["reports", "google"]);
-  const reports = await db.getLocal<MonthlyReport[]>(scope, "reports", []);
+  const reports = await savedReports(scope);
   const jobs = (await listJobs(user.id, scope.loc)).filter((j) => j.kind === "monthly_report");
   const nextJob = jobs.filter((j) => ["queued", "waiting", "running"].includes(j.status)).sort((x, y) => x.runAt.localeCompare(y.runAt))[0];
   const failed = jobs.find((j) => j.status === "failed");
@@ -26,7 +26,7 @@ export default async function Reports({ searchParams }: { searchParams: Promise<
   const idx = await db.getLocations(user.id);
   const account = sp.view === "account" ? await Promise.all(idx.ids.map(async (loc) => {
     const s = { userId: user.id, loc };
-    const [biz, list] = await Promise.all([db.getBusiness(s), db.getLocal<MonthlyReport[]>(s, "reports", [])]);
+    const [biz, list] = await Promise.all([db.getBusiness(s), savedReports(s)]);
     return { loc, name: biz?.name ?? "New location", latest: list[0] };
   })) : null;
 

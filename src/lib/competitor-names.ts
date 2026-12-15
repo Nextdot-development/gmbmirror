@@ -1,6 +1,7 @@
 import "server-only";
 import { placeName, PlacesError, validPlaceId } from "./places";
-import { competitorNamesLimit, hourlyLimitMessage, takeShared } from "./ratelimit";
+import { PlacesBusy } from "./places-guard";
+import { competitorNamesLimit, hourlyLimitMessage, refundShared, takeShared } from "./ratelimit";
 
 /**
  * Names of the competitors a scan recorded. Google allows storing place IDs but not names, so names are read fresh and
@@ -48,8 +49,8 @@ export type CompetitorNames = {
   /** Google has no name for these any more. Asking again would not help. */
   gone: string[];
   error?: string;
-  /** app: our own limit. google_quota: Google's project quota. google: any other Google failure. */
-  reason?: "app_limit" | "google_quota" | "google";
+  /** app_limit: the user's own limit. google_quota: Google's project quota. busy: our shared per-minute guard. google: any other Google failure. */
+  reason?: "app_limit" | "google_quota" | "busy" | "google";
   retryAfterSec?: number;
 };
 
@@ -69,8 +70,9 @@ export async function competitorNames(userId: string, placeIds: string[]): Promi
   if (!ask.length) return out;
 
   const fresh = ask.filter((id) => !pending.has(id)).length;
+  const key = `competitor-names:${userId}`;
   if (fresh) {
-    const key = `competitor-names:${userId}`, limit = competitorNamesLimit();
+    const limit = competitorNamesLimit();
     const rl = await takeShared(key, limit, fresh);
     if (!rl.ok) return { ...out, error: await hourlyLimitMessage("competitor names", key, limit, fresh), reason: "app_limit", retryAfterSec: rl.retryAfterSec };
   }
@@ -78,9 +80,13 @@ export async function competitorNames(userId: string, placeIds: string[]): Promi
   const errors: unknown[] = [];
   results.forEach((r, i) => (r.status === "fulfilled" ? put(ask[i], r.value) : errors.push(r.reason)));
   if (errors.length) {
-    const e = errors.find((x) => x instanceof PlacesError && x.quota) ?? errors[0];
+    // Held back before reaching Google: not counted against the user.
+    const held = errors.filter((x) => x instanceof PlacesBusy);
+    if (held.length) await refundShared(key, Math.min(held.length, fresh));
+    const e = errors.find((x) => x instanceof PlacesError && x.quota) ?? held[0] ?? errors[0];
     out.error = e instanceof Error ? e.message : "Google Places could not be reached.";
-    out.reason = e instanceof PlacesError && e.quota ? "google_quota" : "google";
+    out.reason = e instanceof PlacesBusy ? (e.cause === "guard" ? "busy" : "google_quota") : e instanceof PlacesError && e.quota ? "google_quota" : "google";
+    if (e instanceof PlacesBusy) out.retryAfterSec = e.retryAfterSec;
   }
   return out;
 }

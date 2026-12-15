@@ -223,7 +223,7 @@ export type AuditRecord = { score: number; at: string; items?: Record<string, nu
 
 export type CompetitorMetricName = "rating" | "reviews" | "photos" | "website" | "phone" | "hours";
 
-/** Counts only: how many compared businesses were ahead of, or behind, the owner on one measure. */
+/** Counts only: how many compared businesses were ahead of, or behind, the owner on one measure. Kept for the latest comparison of a search only. */
 export type CompetitorMetric = { metric: CompetitorMetricName; known: number; ahead: number; behind: number; youHave?: boolean };
 
 export type CompetitorSnapshot = {
@@ -237,7 +237,7 @@ export type CompetitorSnapshot = {
  * other Places content is fetched fresh and not kept). Fields added later are optional, so older data still reads.
  * Each entry records the Place ID it was measured for (`placeId`); see listing-history.ts.
  */
-/** A business that ranks around you in a grid scan: its place ID and our own counts (never its name). */
+/** A business that ranks around you in a grid scan, with our own counts. Shown right after the scan, never stored. */
 export type GridLeader = { id: string; top3: number; found: number; avg: number };
 /**
  * One point of a grid scan.
@@ -267,7 +267,9 @@ export type CentreSource = "gbp" | "listing" | "owner";
  * (no `size`: 3) and no record of which API answered, so they are shown but never compared with other scans.
  */
 export type GridScan = {
-  id: string; keyword: string; ranks: (number | null)[]; at: string; placeId?: string; size?: 3 | 5; leaders?: GridLeader[];
+  id: string; keyword: string; ranks: (number | null)[]; at: string; placeId?: string; size?: 3 | 5;
+  /** The businesses most often in the top 3: place IDs only, in alphabetical order. No counts or positions are kept. */
+  leaders?: { id: string }[];
   /** Older scans only: spacing between points. */
   radiusKm?: number;
   /** The farthest a point may be from the centre. */
@@ -286,6 +288,20 @@ export type ScanReading = {
   actions: { title: string; detail: string }[];
   /** Other search phrases worth scanning. */
   phrases: { phrase: string; why: string }[];
+};
+
+/** A search phrase a location tracks (public.tracked_keywords). */
+export type TrackedKeyword = { id: string; phrase: string; enabled: boolean; createdAt: string };
+/** Why a scan has no result. interrupted: the server stopped in the middle of it. The rest: see visibility-scan.ts. */
+export type ScanFailure = "app_limit" | "busy" | "google_quota" | "refused" | "centre" | "timeout" | "unavailable" | "interrupted";
+/**
+ * One run of the visibility scan and how it ended (public.visibility_scans); its result is the GridScan with the same id.
+ * incomplete: Google answered at fewer than half of the points.
+ */
+export type ScanRun = {
+  id: string; keywordId?: string; phrase: string; placeId: string; trigger: "manual" | "weekly";
+  status: "running" | "succeeded" | "incomplete" | "failed"; failureReason?: ScanFailure;
+  total: number; measured?: number; startedAt: string; finishedAt?: string;
 };
 
 export type PlacesHistory = {

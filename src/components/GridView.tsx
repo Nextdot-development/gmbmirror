@@ -2,9 +2,9 @@
 import { useEffect, useRef, useState, useTransition } from "react";
 import { CaretDown, Storefront, X } from "@phosphor-icons/react";
 import { readScanAction } from "@/app/actions";
-import { averagePosition, conclusive, failedCount, foundCount, GRID_MAX_KM, gridOffsets, gridPattern, gridRange, gridSize, gridSpacingKm, leaderMovement, measuredCount, notFoundCount, overlap, previousOf, scanHeadline, seriesKey, top3Count } from "@/lib/grid";
+import { averagePosition, conclusive, failedCount, foundCount, GRID_MAX_KM, gridOffsets, gridPattern, gridRange, gridSize, gridSpacingKm, measuredCount, notFoundCount, overlap, previousOf, scanHeadline, seriesKey, top3Count } from "@/lib/grid";
 import type { CompetitorNames } from "@/lib/competitor-names";
-import type { GridScan } from "@/lib/types";
+import type { GridLeader, GridScan } from "@/lib/types";
 
 /* Four plain states. Every tile also prints its number or a cross, so colour is never the only signal. */
 const BANDS = [
@@ -193,7 +193,7 @@ function Reading({ scan, readNow, onPhrase }: { scan: GridScan; readNow: boolean
 }
 
 /** The latest scan: the tiles, the verdict, what to fix, who shows up instead, and earlier scans. */
-export function ScanResult({ scans, readNow, onPhrase }: { scans: GridScan[]; readNow: boolean; onPhrase: (k: string) => void }) {
+export function ScanResult({ scans, readNow, live, onPhrase }: { scans: GridScan[]; readNow: boolean; /** Competitor counts, only right after this scan. */ live?: GridLeader[]; onPhrase: (k: string) => void }) {
   const latest = scans[0], previous = previousOf(scans, latest);
   return (
     <div className="mt-5 border-t border-line pt-5">
@@ -205,7 +205,7 @@ export function ScanResult({ scans, readNow, onPhrase }: { scans: GridScan[]; re
           <Reading key={latest.id} scan={latest} readNow={readNow} onPhrase={onPhrase} />
         </div>
       </div>
-      <GridCompetitors latest={latest} previous={previous} />
+      <GridCompetitors latest={latest} live={live} />
       <details className="caption-2 mt-6 border-t border-line pt-4 text-muted">
         <summary className="cursor-pointer font-medium text-brand-strong">How this is measured, and earlier scans</summary>
         <p className="mt-2">
@@ -230,11 +230,11 @@ export function ScanResult({ scans, readNow, onPhrase }: { scans: GridScan[]; re
 }
 
 /**
- * The businesses most often in the top 3 around the owner, next to the owner: one bar each. Only place IDs and counts
- * are stored. Names are asked for once per scan, from /api/local-visibility/competitor-names, and kept for this page
+ * The businesses most often in the top 3 around the owner. Right after a scan (`live`): one bar each with its counts,
+ * next to the owner. Later: names only, because only place IDs are stored, never counts or positions. Names are asked for once per scan, from /api/local-visibility/competitor-names, and kept for this page
  * view only; after a failure they are asked for again only when the owner presses the button.
  */
-function GridCompetitors({ latest, previous }: { latest: GridScan; previous?: GridScan }) {
+function GridCompetitors({ latest, live }: { latest: GridScan; live?: GridLeader[] }) {
   const [names, setNames] = useState<Record<string, string>>({});
   const [gone, setGone] = useState<string[]>([]);
   const [error, setError] = useState<string>();
@@ -269,7 +269,6 @@ function GridCompetitors({ latest, previous }: { latest: GridScan; previous?: Gr
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [latest.id]);
   if (!latest.leaders?.length) return null;
-  const movement = leaderMovement(latest, previous);
   const points = measuredCount(latest), found = foundCount(latest);
   const bar = (n: number, cls: string) => (
     <span aria-hidden className="block h-3 overflow-hidden rounded-full bg-surface-3"><span className={`block h-full rounded-full ${cls}`} style={{ width: `${points ? Math.min(100, (n / points) * 100) : 0}%` }} /></span>
@@ -278,33 +277,36 @@ function GridCompetitors({ latest, previous }: { latest: GridScan; previous?: Gr
   return (
     <div className="mt-6 border-t border-line pt-5" data-testid="grid-competitors">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div><h3 className="title-2">Who shows up around you</h3><p className="caption-2 text-muted">Spots where each business is seen, out of {points}</p></div>
+        <div><h3 className="title-2">Who shows up around you</h3><p className="caption-2 text-muted">{live ? `Spots where each business is seen, out of ${points}` : "Seen most often in the top 3 in this scan. Counts are shown right after a scan and are not saved."}</p></div>
         {missing ? <button type="button" className="btn btn-secondary btn-sm" onClick={load} disabled={busy} aria-busy={busy}>{busy ? "Loading names" : error ? "Try again" : "Show names"}</button> : null}
       </div>
       <p role="status" className="sr-only">{busy && missing ? "Loading business names from Google" : ""}</p>
       {error ? <p role="alert" className="field-error">{error}</p> : null}
       <ul className="mt-3 flex flex-col" aria-label="Businesses in this grid">
-        {latest.leaders.map((l, i) => {
-          const m = movement?.moves.find((x) => x.id === l.id), name = names[l.id];
+        {(live ?? latest.leaders).map((l, i) => {
+          const name = names[l.id], n = live?.[i];
           return (
             <li key={l.id} data-leader={l.id} className={row}>
-              <span aria-hidden className="caption-3 flex h-7 w-7 items-center justify-center rounded-full bg-pale text-brand-strong">{i + 1}</span>
+              <span aria-hidden className="caption-3 flex h-7 w-7 items-center justify-center rounded-full bg-pale text-brand-strong">{n ? i + 1 : <Storefront size={15} />}</span>
               {name ? <span className="body-5 truncate" data-name title={name}>{name}</span>
                 : gone.includes(l.id) ? <span className="body-5 truncate text-muted">No longer on Google</span>
                 : busy ? <span className="skeleton h-4 w-40 max-w-full" aria-label="Loading name" role="img" />
                 : <span className="body-5 truncate text-muted">Name not loaded</span>}
-              <span className="order-last col-span-2 col-start-2 sm:order-none sm:col-span-1 sm:col-start-auto">{bar(l.found, "bg-brand-soft")}</span>
-              <span className="caption-2 whitespace-nowrap text-right"><strong>{l.found}</strong> <span className="text-muted">avg #{l.avg}</span>
-                {m && m.change !== "same" ? <span className={`caption-5 ml-1.5 ${m.change === "up" ? "text-bad" : m.change === "down" ? "text-ok" : "text-brand-strong"}`}>{m.change === "new" ? "New" : m.change === "up" ? "▲ up" : "▼ down"}</span> : null}</span>
+              {n ? (
+                <>
+                  <span className="order-last col-span-2 col-start-2 sm:order-none sm:col-span-1 sm:col-start-auto">{bar(n.found, "bg-brand-soft")}</span>
+                  <span className="caption-2 whitespace-nowrap text-right"><strong>{n.found}</strong> <span className="text-muted">avg #{n.avg}</span></span>
+                </>
+              ) : null}
             </li>
           );
         })}
-        <li className={`${row} rounded-xl bg-pale font-semibold`} data-you>
+        {live ? <li className={`${row} rounded-xl bg-pale font-semibold`} data-you>
           <span aria-hidden className="flex h-7 w-7 items-center justify-center rounded-full bg-brand text-white"><Storefront size={15} weight="fill" /></span>
           <span className="body-4 truncate">You</span>
           <span className="order-last col-span-2 col-start-2 sm:order-none sm:col-span-1 sm:col-start-auto">{bar(found, "bg-brand")}</span>
           <span className="caption-2 whitespace-nowrap text-right"><strong>{found}</strong> <span className="text-muted">{found ? `avg #${averagePosition(latest)}` : "not seen"}</span></span>
-        </li>
+        </li> : null}
       </ul>
     </div>
   );

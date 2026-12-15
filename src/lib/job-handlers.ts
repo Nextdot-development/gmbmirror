@@ -1,15 +1,16 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { db, type Scope } from "./store";
-import { enqueue, listJobs, runDueJobs, type Handler, type JobOutcome } from "./jobs";
+import { enqueue, listJobs, pruneJobs, runDueJobs, type Handler, type JobOutcome, type NewJob } from "./jobs";
 import { live, refreshInsights, syncBusinessFromGoogle, withGoogle } from "./gbp";
 import { GbpError, listReviews, updateReply } from "./gbp-api";
 import { publishPost } from "./post-publish";
 import { draftReply } from "./ai";
 import { autoBlockers, classifyReview, defaultAutomation, replyIssues } from "./review-safety";
-import { LIMITS, pruneLimits, takeShared } from "./ratelimit";
+import { clearShared, LIMITS, pruneLimits, takeShared } from "./ratelimit";
 import { buildMonthlyReport, previousMonth } from "./reports";
-import { expireCoordinates } from "./places-history";
+import { cleanStoredHistory } from "./places-history";
+import { pruneScanRuns } from "./rank-store";
 import { notifyJobFailed, notifyPostPublished, notifyReport } from "./notify";
 import type { AutomationLogEntry, Job, PostDraft, ReplyDraft } from "./types";
 
@@ -149,29 +150,33 @@ export const HANDLERS: Record<Job["kind"], Handler> = {
 /**
  * Makes sure each location has its recurring jobs: a monthly report for the current month (run on the 1st of the
  * next), a daily Google refresh when connected, and a review sweep when review automation is on. Duplicate keys are
- * ignored by the queue, so this is safe to call on every run.
+ * ignored by the queue, and a job that failed for good stays failed (`once`), so this is safe to call on every run:
+ * the next period (month, day or half hour) has its own key and is planned as usual.
  */
 export async function planRecurring(userId: string, at = new Date()) {
   const { ids } = await db.getLocations(userId);
   const live_ = await listJobs(userId);
+  // Already planned (whatever became of it): nothing to ask the queue. It checks again, atomically, for the rest.
+  const planned = new Set(live_.filter((j) => j.status !== "cancelled").map((j) => j.key));
+  const plan = async (j: Omit<NewJob, "once">) => { if (!planned.has(j.key)) await enqueue(userId, { ...j, once: true }); };
   for (const loc of ids) {
     const scope = { userId, loc };
     const b = await db.getBusiness(scope);
     if (!b) continue;
     const ym = at.toISOString().slice(0, 7);
     const firstOfNext = new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth() + 1, 1, 3, 0));
-    await enqueue(userId, { kind: "monthly_report", loc, key: `monthly_report:${loc}:${ym}`, runAt: firstOfNext, payload: { month: ym } });
+    await plan({ kind: "monthly_report", loc, key: `monthly_report:${loc}:${ym}`, runAt: firstOfNext, payload: { month: ym } });
     // Last month's report, if it was never made (for example the server was off on the 1st) and the business existed then.
     const prev = previousMonth(at);
     if (Date.parse(b.createdAt) < Date.parse(`${ym}-01T00:00:00Z`)) {
-      await enqueue(userId, { kind: "monthly_report", loc, key: `monthly_report:${loc}:${prev}`, runAt: at, payload: { month: prev } });
+      await plan({ kind: "monthly_report", loc, key: `monthly_report:${loc}:${prev}`, runAt: at, payload: { month: prev } });
     }
     const conn = await db.getGoogle(scope);
     if (live(conn)) {
       // Once a day, at a time spread over the day per location, so refreshes do not all hit Google at once.
       const day = at.toISOString().slice(0, 10);
       const spread = parseInt(createHash("sha256").update(`${userId}:${loc}`).digest("hex").slice(0, 8), 16) % (20 * HOUR);
-      await enqueue(userId, { kind: "refresh_profile", loc, key: `refresh_profile:${loc}:${day}`, runAt: new Date(Date.parse(`${day}T01:00:00Z`) + spread), maxAttempts: 3 });
+      await plan({ kind: "refresh_profile", loc, key: `refresh_profile:${loc}:${day}`, runAt: new Date(Date.parse(`${day}T01:00:00Z`) + spread), maxAttempts: 3 });
     }
     const s = b.automation ?? defaultAutomation();
     const sweepOn = !s.paused && s.replies !== "manual";
@@ -179,8 +184,23 @@ export async function planRecurring(userId: string, at = new Date()) {
     if (sweepOn && !hasLiveSweep) {
       // One sweep per half hour slot.
       const slot = new Date(Math.ceil(at.getTime() / SWEEP_EVERY_MS) * SWEEP_EVERY_MS);
-      await enqueue(userId, { kind: "review_sweep", loc, key: `review_sweep:${loc}:${slot.toISOString()}`, runAt: at, maxAttempts: 3 });
+      await plan({ kind: "review_sweep", loc, key: `review_sweep:${loc}:${slot.toISOString()}`, runAt: at, maxAttempts: 3 });
     }
+  }
+}
+
+/**
+ * Housekeeping that runs once a day across all server instances. One that fails is tried again an hour later, not a day
+ * later, and never stops the others or the jobs.
+ */
+async function daily(name: string, work: () => Promise<unknown>) {
+  const key = `daily:${name}`;
+  try {
+    if (!(await takeShared(key, { limit: 1, windowMs: 24 * HOUR })).ok) return;
+    await work();
+  } catch (e) {
+    console.error(`[jobs] daily ${name} failed:`, e instanceof Error ? e.message : e);
+    await clearShared(key).then(() => takeShared(key, { limit: 1, windowMs: HOUR })).catch(() => undefined);
   }
 }
 
@@ -189,9 +209,10 @@ export async function runJobs(opts: { userIds?: string[]; at?: Date; budgetMs?: 
   // Housekeeping: limit records that may contain an email or client address are not kept past a day.
   await pruneLimits().catch((e) => console.error("[jobs] limit records not pruned:", e instanceof Error ? e.message : e));
   const users = opts.userIds ?? (await db.listUserIds());
-  // Google-derived grid coordinates are deleted before its 30 day limit; one pass a day across all server instances.
-  if ((await takeShared("grid-coordinates", { limit: 1, windowMs: 24 * HOUR })).ok)
-    await expireCoordinates(users, opts.at?.getTime()).catch((e) => console.error("[jobs] grid coordinates not expired:", e instanceof Error ? e.message : e));
+  // Google-derived grid coordinates are deleted before its 30 day limit.
+  await daily("stored-history", () => cleanStoredHistory(users, opts.at?.getTime()));
+  await daily("scan-runs", () => pruneScanRuns(users, opts.at));
+  await daily("finished-jobs", () => pruneJobs(opts.at));
   for (const u of users) await planRecurring(u, opts.at);
   return runDueJobs(HANDLERS, { userIds: users, at: opts.at, budgetMs: opts.budgetMs, onFailed: notifyJobFailed });
 }

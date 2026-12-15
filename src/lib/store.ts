@@ -3,6 +3,7 @@ import { cache } from "react";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { env } from "./env";
+import { withoutCompetitorHistory } from "./listing-history";
 import { pgLocationSummaries, type SummaryRow, pgDelete, pgGetMany, pgDeleteAccount, pgGet, pgListUserIds, pgSet, pgUpdate } from "./db-pg";
 import type { Business, GoogleConnection, GrowthState, GuideProgress, LocationSummary, PostDraft, ReplyDraft, VisibilityCheck, PlacesHistory } from "./types";
 
@@ -129,6 +130,8 @@ export type Scope = { userId: string; loc: string };
 export const MAIN_LOCATION = "main";
 const keyFor = (s: Scope, key: string) => (s.loc === MAIN_LOCATION ? key : `loc:${s.loc}:${key}`);
 const LOCATION_KEYS = ["business", "checks", "google", "replies", "posts", "guide", "places", "growth", "automation_log", "reports", "share_events", "review_stats", "insights_notes", "gbp_scores"];
+/** Per-location records that have their own tables in Supabase mode (rank-store.ts); in demo mode they are keys like the others. */
+const TABLE_KEYS = ["tracked_keywords", "visibility_scans"];
 
 /**
  * The user's locations; `active` is the one the app shows. "main" (the first location, stored under the original key
@@ -176,12 +179,16 @@ export const db = {
   getProgress: (s: Scope) => get<GuideProgress>(s, "guide", { done: {}, notes: "", insights: [] }),
   saveProgress: (s: Scope, g: GuideProgress) => set(s, "guide", g),
 
-  getPlaces: (s: Scope) => get<PlacesHistory>(s, "places", { profileScores: [], scans: [] }),
+  /** The listing history. Competitor counts saved by earlier versions are left out (see withoutCompetitorHistory). */
+  getPlaces: async (s: Scope) => withoutCompetitorHistory(await get<PlacesHistory>(s, "places", { profileScores: [], scans: [] })),
   /**
    * The only way to write the listing history: read, change and write as one step, so an audit, a comparison and a
    * scan finishing together all stay. Use the functions in places-history.ts. undefined leaves it as it is.
    */
-  updatePlaces: (s: Scope, fn: (cur: PlacesHistory) => PlacesHistory | undefined) => updateKey<PlacesHistory>(s.userId, keyFor(s, "places"), { profileScores: [], scans: [] }, fn),
+  updatePlaces: (s: Scope, fn: (cur: PlacesHistory) => PlacesHistory | undefined) => updateKey<PlacesHistory>(s.userId, keyFor(s, "places"), { profileScores: [], scans: [] }, (raw) => {
+    const next = fn(withoutCompetitorHistory(raw));
+    return next && withoutCompetitorHistory(next);
+  }),
   getGrowth: (s: Scope) => get<GrowthState>(s, "growth", { completed: [], drafts: {} }),
   saveGrowth: (s: Scope, g: GrowthState) => set(s, "growth", g),
 
@@ -244,7 +251,8 @@ export const db = {
     })),
   /** Removes one location's data: only its own keys (see LOCATION_KEYS); other locations and per-user data stay. */
   deleteLocation: async (s: Scope) => {
-    for (const k of LOCATION_KEYS) await delKey(s.userId, keyFor(s, k));
+    // Supabase: the rows of TABLE_KEYS go with the location itself (foreign keys).
+    for (const k of env.mode() === "supabase" ? LOCATION_KEYS : [...LOCATION_KEYS, ...TABLE_KEYS]) await delKey(s.userId, keyFor(s, k));
   },
   /**
    * Takes one location out of the list (one atomic step) and then deletes its data. Refuses to remove the last

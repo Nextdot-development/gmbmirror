@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { averagePosition, failedCount, foundCount, gridPattern, leaderMovement, measuredCount, overlap, top3Count, type GridPattern } from "./grid";
+import { averagePosition, failedCount, foundCount, gridPattern, measuredCount, overlap, top3Count, type GridPattern } from "./grid";
 import { riskyAdvice } from "./growth";
 import { medicalWarnings } from "./medical";
 import type { AuditRecord, Business, CompetitorSnapshot, GridScan, ScanReading } from "./types";
@@ -11,18 +11,19 @@ import type { AuditRecord, Business, CompetitorSnapshot, GridScan, ScanReading }
 
 type Zone = GridPattern["centre"];
 
-const letter = (i: number) => `Competitor ${String.fromCharCode(65 + i)}`;
 const AUDIT_MAX: Record<string, [string, number]> = {
   rating: ["rating", 15], reviews: ["number of reviews", 20], photos: ["photos", 15], hours: ["opening hours", 15],
   website: ["website", 10], phone: ["phone", 10], category: ["primary category", 5],
 };
 
-/** Everything Claude is told: our own counts and the owner's own details. No competitor names, no coordinates. */
+/**
+ * Everything Claude is told: the owner's own counts and details. No competitor names, counts or positions, because the
+ * answer is saved with the scan and competitor figures are not kept; and no coordinates.
+ */
 export function scanFacts(b: Pick<Business, "name" | "location" | "services" | "keywords">, kind: string, scan: GridScan, more: { previous?: GridScan; audit?: AuditRecord; comparison?: CompetitorSnapshot; scanned?: string[] } = {}) {
   const p = gridPattern(scan);
   const say = (z: Zone) => `in the results at ${z.found} of ${z.measured}, top 3 at ${z.top3}`;
   const both = more.previous ? overlap(scan, more.previous) : undefined;
-  const moves = leaderMovement(scan, more.previous);
   return {
     business: { name: b.name, kind, city: b.location, services: b.services ?? [], trackedPhrases: b.keywords ?? [] },
     scan: {
@@ -32,10 +33,6 @@ export function scanFacts(b: Pick<Business, "name" | "location" | "services" | "
       atTheBusiness: say(p.centre), nearestPoints: say(p.near), outerPoints: say(p.far),
       north: say(p.sides.north), south: say(p.sides.south), east: say(p.sides.east), west: say(p.sides.west),
     },
-    competitors: (scan.leaders ?? []).map((l, i) => ({
-      who: letter(i), top3At: l.top3, listedAt: l.found, averagePosition: l.avg, ...(moves ? { sinceLastScan: moves.moves[i].change } : {}),
-    })),
-    competitorsListedAtEveryPoint: p.everywhere,
     previousScan: both?.points
       ? { pointsCompared: both.points, inResultsAt: foundCount(both.before), top3At: top3Count(both.before), averagePositionWhereFound: averagePosition(both.before) }
       : "none",
@@ -43,7 +40,7 @@ export function scanFacts(b: Pick<Business, "name" | "location" | "services" | "
       ? Object.entries(AUDIT_MAX).filter(([k]) => more.audit!.items![k] !== undefined).map(([k, [label, max]]) => `${label}: ${more.audit!.items![k]} of ${max} points`)
       : "not run",
     categoryComparison: more.comparison
-      ? more.comparison.metrics.map((m) => `${m.metric}: ${m.ahead} of ${m.known} competitors ahead of the owner, ${m.behind} behind`)
+      ? more.comparison.metrics.filter((m) => m.known).map((m) => `${m.metric}: ${m.ahead * 2 > m.known ? "most compared businesses are ahead of the owner" : m.behind * 2 > m.known ? "the owner is ahead of most compared businesses" : "mixed"}`)
       : "not run",
     phrasesAlreadyScanned: more.scanned ?? [],
   };

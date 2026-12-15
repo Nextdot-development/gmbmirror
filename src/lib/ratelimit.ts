@@ -76,6 +76,12 @@ export function positiveSetting(name: string, fallback: number): number {
  * middle of a grid. Grid searches and competitor names have their own limits, so none of the three can block another.
  */
 export const placesLimit = (): Limit => ({ limit: positiveSetting("PLACES_REQUESTS_PER_HOUR", 500), windowMs: HOUR_MS });
+/**
+ * Google Places requests a minute for all users together, for each Google method (Google counts each method apart).
+ * PLACES_QPM_GUARD, default 300, at least the 25 searches of one scan. Keep it at or below half of the quota shown in
+ * Google Cloud: counts restart every minute, so a burst at the turn of a minute can reach twice this number.
+ */
+export const placesMinuteLimit = (): Limit => ({ limit: Math.max(25, positiveSetting("PLACES_QPM_GUARD", 300)), windowMs: 60_000 });
 /** Competitor names read from Google per user and hour. Names still in the short cache are not counted. */
 export const competitorNamesLimit = (): Limit => ({ limit: positiveSetting("COMPETITOR_NAMES_PER_HOUR", 100), windowMs: HOUR_MS });
 
@@ -118,10 +124,10 @@ export function peek(key: string, { limit }: Limit, cost = 1): { ok: boolean; re
   return { ok: false, retryAfterSec: Math.ceil((b.resetAt - now) / 1000) };
 }
 
-/** Gives back one attempt, for example when the action failed for reasons outside the user's control. */
-export function refund(key: string) {
+/** Gives back attempts (one by default), for example when the action failed for reasons outside the user's control. */
+export function refund(key: string, n = 1) {
   const b = buckets.get(key);
-  if (b && b.count > 0) b.count -= 1;
+  if (b) b.count = Math.max(0, b.count - n);
 }
 
 export function clear(key: string) {
@@ -192,6 +198,12 @@ export async function hourlyLimitMessage(what: string, key: string, l: Limit, ne
   return `You have reached GMBmirror's own limit of ${l.limit} ${what} an hour (this is not a Google limit). This needs ${need}, and ${left} ${left === 1 ? "is" : "are"} left. The count starts again in about ${mins} minute${mins === 1 ? "" : "s"}.`;
 }
 
+/** Counts Google Places requests against the user's own hourly limit. Returns why not, or null when they fit. */
+export async function placesBudget(userId: string, cost = 1): Promise<string | null> {
+  const key = `places:${userId}`, limit = placesLimit();
+  return (await takeShared(key, limit, cost)).ok ? null : hourlyLimitMessage("Google Places requests", key, limit, cost);
+}
+
 export function waitMessage(what: string, retryAfterSec: number): string {
   const mins = Math.max(1, Math.ceil(retryAfterSec / 60));
   return `Too many ${what}. Try again in about ${mins} minute${mins === 1 ? "" : "s"}.`;
@@ -230,9 +242,9 @@ export async function quotaLeft(key: string, l: Limit): Promise<{ left: number; 
   return { left: Math.max(0, l.limit - b.count), resetSec: Math.ceil((b.resetAt - Date.now()) / 1000) };
 }
 
-export async function refundShared(key: string): Promise<void> {
-  if (!shared()) return refund(key);
-  await (await pg()).query("update public.rate_limits set count = greatest(count - 1, 0) where key = $1", [key]);
+export async function refundShared(key: string, n = 1): Promise<void> {
+  if (!shared()) return refund(key, n);
+  await (await pg()).query("update public.rate_limits set count = greatest(count - $2::integer, 0) where key = $1", [key, n]);
 }
 
 export async function clearShared(key: string): Promise<void> {

@@ -1,10 +1,10 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { db, type Scope } from "./store";
-import { historyFor } from "./listing-history";
+import { historyFor, reportsWithoutCompetitorMovement } from "./listing-history";
 import { categoryQuery } from "./places";
 import { checkScore } from "./visibility";
-import { averagePosition, failedCount, foundCount, gridRange, gridSize, leaderMovement, measuredCount, previousOf, sameSeries, seriesKey } from "./grid";
+import { averagePosition, failedCount, foundCount, gridRange, gridSize, measuredCount, sameSeries, seriesKey } from "./grid";
 import { loadGrowth } from "./growth-server";
 import { currentRecommendations } from "./growth";
 import { writeReportSummary } from "./ai";
@@ -18,6 +18,9 @@ import type { AutomationLogEntry, MonthlyReport, ReportSection } from "./types";
 export const previousMonth = (d = new Date()) => new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - 1, 1)).toISOString().slice(0, 7);
 const inMonth = (iso: string | undefined, month: string) => Boolean(iso && iso.slice(0, 7) === month);
 const missing = (title: string, reason: string): ReportSection => ({ title, available: false, reason, lines: [] });
+
+/** A location's saved reports, newest first. The only way to read them. */
+export const savedReports = async (scope: Scope) => reportsWithoutCompetitorMovement(await db.getLocal<MonthlyReport[]>(scope, "reports", []));
 
 /** Builds (or rebuilds) one location's report for a month and saves it in the report history. */
 export async function buildMonthlyReport(scope: Scope, month: string, trigger: "schedule" | "owner"): Promise<{ report?: MonthlyReport; error?: string; summaryError?: string }> {
@@ -70,16 +73,11 @@ export async function buildMonthlyReport(scope: Scope, month: string, trigger: "
     // One line per series: only scans of the same phrase and area, answered by the same API, belong together.
     const series = new Map<string, typeof scans>();
     for (const s of [...scans].sort((x, y) => y.at.localeCompare(x.at))) series.set(seriesKey(s), [...(series.get(seriesKey(s)) ?? []), s]);
-    sections.push({ title: "Local visibility (estimate)", available: true, lines: [...series.values()].flatMap((list) => {
+    sections.push({ title: "Local visibility (estimate)", available: true, lines: [...series.values()].map((list) => {
       // Newest first. The first scan of the month that can fairly be compared with the latest one.
       const last = list[0], first = [...list].reverse().find((s) => s !== last && sameSeries(last, s));
       const failed = failedCount(last), now = averagePosition(last), was = first ? averagePosition(first) : null;
-      const line = `"${last.keyword}" (${gridRange(last)}, ${gridSize(last)} x ${gridSize(last)} grid): in the Google Places results at ${foundCount(last)} of ${measuredCount(last)} points, average position ${now ?? "not found"}${now !== null && was !== null ? ` (was ${was})` : ""}.${failed ? ` ${failed} points could not be measured.` : ""}`;
-      // Competitor movement for the latest scan, against the scan before it.
-      const mv = leaderMovement(last, previousOf(places.scans, last));
-      if (!mv) return [line];
-      const n = (c: string) => mv.moves.filter((m) => m.change === c).length;
-      return [line, `"${last.keyword}" competitors since the scan before: ${n("up")} gained top-3 points, ${n("down")} lost them, ${n("new")} new among the leading ${mv.moves.length}.`];
+      return `"${last.keyword}" (${gridRange(last)}, ${gridSize(last)} x ${gridSize(last)} grid): in the Google Places results at ${foundCount(last)} of ${measuredCount(last)} points, average position ${now ?? "not found"}${now !== null && was !== null ? ` (was ${was})` : ""}.${failed ? ` ${failed} points could not be measured.` : ""}`;
     }), reason: "Positions are estimates from Google Places searches around your business. They are not Google Maps rankings or Google Business Profile data." });
   } else sections.push(missing("Local visibility (estimate)", "No visibility grid scan was run this month."));
 
@@ -89,7 +87,8 @@ export async function buildMonthlyReport(scope: Scope, month: string, trigger: "
     const behind = comp.metrics.filter((m) => m.known && m.ahead > m.known / 2).map((m) => m.metric);
     sections.push({ title: "Competitors", available: true, lines: [`Compared with ${comp.compared} nearby businesses for "${comp.query}".`,
       comp.position ? `Your position in that search: ${comp.position}.` : "You were not in the top results of that search.",
-      behind.length ? `Most competitors are ahead on: ${behind.join(", ")}.` : "You are level with or ahead of most competitors on every measure compared."] });
+      // Counts are kept for the latest comparison only.
+      ...(!comp.metrics.length ? [] : [behind.length ? `Most competitors are ahead on: ${behind.join(", ")}.` : "You are level with or ahead of most competitors on every measure compared."])] });
   } else sections.push(missing("Competitors", "No competitor comparison was run this month."));
 
   // Review link sharing: only actions taken in this app are counted, never whether a review was written.
@@ -138,6 +137,6 @@ export async function buildMonthlyReport(scope: Scope, month: string, trigger: "
     report.summaryError = summaryError;
   }
   // One atomic step: a scheduled report and an owner's "create now" for the same month cannot both be kept.
-  await db.updateLocal<MonthlyReport[]>(scope, "reports", [], (list) => [report, ...list.filter((r) => r.month !== month)].sort((x, y) => y.month.localeCompare(x.month)).slice(0, 24));
+  await db.updateLocal<MonthlyReport[]>(scope, "reports", [], (list) => [report, ...reportsWithoutCompetitorMovement(list).filter((r) => r.month !== month)].sort((x, y) => y.month.localeCompare(x.month)).slice(0, 24));
   return { report, summaryError };
 }

@@ -4,6 +4,7 @@ import { env } from "./env";
 import { db, type Scope } from "./store";
 import { emailOf } from "./session";
 import { layout, sendEmail, type EmailOutcome } from "./email";
+import { clearShared, takeShared } from "./ratelimit";
 import { monthlyReportPdf, reportFileName } from "./report-pdf";
 import type { Job, MonthlyReport } from "./types";
 
@@ -106,11 +107,23 @@ const JOB_WHAT: Record<Job["kind"], string> = {
   monthly_report: "The monthly report",
 };
 
+/**
+ * Work repeated every half hour or day: while the cause lasts (Google down, access lost), every run fails. The owner is
+ * told once a day per location and kind of work. A post or a report is a single thing, so each failure is reported.
+ */
+const alertKey = (userId: string, job: Pick<Job, "kind" | "loc">) => `job-alert:${userId}:${job.loc}:${job.kind}`;
+export async function alertOnce(userId: string, job: Job): Promise<boolean> {
+  if (job.kind !== "review_sweep" && job.kind !== "refresh_profile") return true;
+  // A little under a day, so a daily job failing at about the same time each day is reported each day.
+  return (await takeShared(alertKey(userId, job), { limit: 1, windowMs: 20 * 60 * 60_000 })).ok;
+}
+
 /** A background job that failed for good (attempts used up, or waiting given up). */
 export async function notifyJobFailed(userId: string, job: Job): Promise<EmailOutcome> {
   if (!(await getPrefs(userId)).jobAlerts) return { status: "skipped", reason: "Failure alerts are turned off." };
   const to = await emailOf(userId);
   if (!to) return { status: "skipped", reason: "The account has no email address." };
+  if (!(await alertOnce(userId, job))) return { status: "skipped", reason: "The owner was already told about this today." };
   const name = await placeName({ userId, loc: job.loc });
   const { text, html } = layout({
     title: `${JOB_WHAT[job.kind]} failed`,
@@ -121,7 +134,10 @@ export async function notifyJobFailed(userId: string, job: Job): Promise<EmailOu
     ],
     link: { href: app(job.kind === "publish_post" ? "/app/posts" : "/app/settings"), label: job.kind === "publish_post" ? "Open posts" : "Open GMBmirror" },
   });
-  return sendEmail({ to, subject: `${BRAND.name}: ${JOB_WHAT[job.kind]} failed`, text, html, kind: "job_failed", userId, idempotencyKey: `job-failed:${job.id}` });
+  const out = await sendEmail({ to, subject: `${BRAND.name}: ${JOB_WHAT[job.kind]} failed`, text, html, kind: "job_failed", userId, idempotencyKey: `job-failed:${job.id}` });
+  // Not sent: the next failure may tell the owner instead.
+  if (out.status !== "accepted") await clearShared(alertKey(userId, job));
+  return out;
 }
 
 /** A scheduled post that Google accepted (only when the owner asked for these). */

@@ -1,11 +1,11 @@
--- GMBmirror: read-only checks after applying supabase/migrations/20261121000000_gmbmirror_core.sql.
+-- GMBmirror: read-only checks after applying every file in supabase/migrations.
 -- Run with psql (it prints every result):  psql "$SESSION_POOLER_URL" -v ON_ERROR_STOP=1 -f supabase/verify/verify_schema.sql
 -- Every check returns one row per item with ok = true/false. The behaviour checks create two temporary users inside a
 -- transaction that is ROLLED BACK at the end, so the database is left exactly as it was (no test records remain).
 
 \echo '== 1. Tables exist and Row Level Security is on'
 select t.name as table_name, c.oid is not null as exists, coalesce(c.relrowsecurity, false) as rls_on
-from (values ('accounts'), ('locations'), ('location_records'), ('google_connections'), ('user_records'), ('jobs'), ('rate_limits'), ('migration_runs')) t(name)
+from (values ('accounts'), ('locations'), ('location_records'), ('google_connections'), ('user_records'), ('jobs'), ('rate_limits'), ('migration_runs'), ('tracked_keywords'), ('visibility_scans')) t(name)
 left join pg_class c on c.relname = t.name and c.relnamespace = 'public'::regnamespace and c.relkind = 'r'
 order by 1;
 
@@ -15,7 +15,7 @@ from pg_constraint where contype = 'f' and connamespace = 'public'::regnamespace
 
 \echo '== 3. Indexes'
 select tablename, indexname from pg_indexes where schemaname = 'public'
-  and tablename in ('accounts', 'locations', 'location_records', 'google_connections', 'user_records', 'jobs', 'rate_limits', 'migration_runs') order by 1, 2;
+  and tablename in ('accounts', 'locations', 'location_records', 'google_connections', 'user_records', 'jobs', 'rate_limits', 'migration_runs', 'tracked_keywords', 'visibility_scans') order by 1, 2;
 
 \echo '== 4. Policies (read-only own rows; none on google_connections, jobs, rate_limits, migration_runs)'
 select tablename, policyname, cmd, roles::text, qual from pg_policies where schemaname = 'public' order by 1, 2;
@@ -36,7 +36,9 @@ select 'google_connections', count(*) from public.google_connections union all
 select 'user_records', count(*) from public.user_records union all
 select 'jobs', count(*) from public.jobs union all
 select 'rate_limits', count(*) from public.rate_limits union all
-select 'migration_runs', count(*) from public.migration_runs;
+select 'migration_runs', count(*) from public.migration_runs union all
+select 'tracked_keywords', count(*) from public.tracked_keywords union all
+select 'visibility_scans', count(*) from public.visibility_scans;
 
 \echo '== 7. Behaviour with the browser roles (temporary users, rolled back)'
 begin;
@@ -46,11 +48,18 @@ insert into public.locations (user_id, id) values ('00000000-0000-4000-8000-0000
 insert into public.location_records (user_id, location_id, key, value) values
   ('00000000-0000-4000-8000-00000000000a', 'main', 'business', '{"name":"A"}'), ('00000000-0000-4000-8000-00000000000b', 'main', 'business', '{"name":"B"}');
 insert into public.google_connections (user_id, location_id, connection) values ('00000000-0000-4000-8000-00000000000a', 'main', '{"tokens":"encrypted","connectedAt":"x"}');
+insert into public.tracked_keywords (user_id, location_id, phrase) values ('00000000-0000-4000-8000-00000000000a', 'main', 'A'), ('00000000-0000-4000-8000-00000000000b', 'main', 'B');
+insert into public.visibility_scans (user_id, location_id, phrase, place_id, trigger, lease_until, lease_token) values
+  ('00000000-0000-4000-8000-00000000000a', 'main', 'A', 'x', 'manual', now(), gen_random_uuid()), ('00000000-0000-4000-8000-00000000000b', 'main', 'B', 'x', 'manual', now(), gen_random_uuid());
 -- Act as signed-in user A, the way Supabase does for a browser request.
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000000a","role":"authenticated"}', true);
 select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-00000000000a', true);
 select 'user A sees only own records' as check_name, array_agg(value->>'name') = array['A'] as ok from public.location_records;
+select 'user A sees only own keywords' as check_name, array_agg(phrase) = array['A'] as ok from public.tracked_keywords;
+select 'user A sees only own scan runs' as check_name, array_agg(phrase) = array['A'] as ok from public.visibility_scans;
+select 'browser roles cannot write keywords or scan runs' as check_name, not bool_or(has_table_privilege(r, t, p)) as ok
+from unnest(array['anon', 'authenticated']) r, unnest(array['public.tracked_keywords', 'public.visibility_scans']) t, unnest(array['insert', 'update', 'delete', 'truncate']) p;
 select 'user A cannot read Google tokens' as check_name, count(*) = 0 as ok from public.google_connections;
 select 'user A cannot read jobs or rate limits' as check_name, (select count(*) from public.jobs) + (select count(*) from public.rate_limits) = 0 as ok;
 savepoint w;

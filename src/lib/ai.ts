@@ -500,15 +500,15 @@ export async function explainCompetitors(b: Business, facts: string): Promise<st
 
 /**
  * Claude's reading of one visibility grid scan: what the pattern means for this business, what to do first, and which
- * phrases to scan next. It gets our own counts only, and the answer is checked against them (checkReading).
+ * phrases to scan next. It gets the owner's own counts only, and the answer is checked against them (checkReading).
  */
 export async function readScan(b: Business, facts: ReturnType<typeof scanFacts>): Promise<ScanReading> {
   const healthcare = b.type === "healthcare";
   const system =
     "You read local visibility scans for a small business owner in India who is not technical. " +
     "A scan searches Google Places for one phrase from a grid of points within 3 km of the business and records where the business appears in up to 20 results per point. You get the counts as JSON. " +
-    "Work out what is special about this scan before you write. Consider: does the business appear only near its own address, or fade on one side; are the same competitors listed at every point, which suggests the phrase is judged city-wide rather than by distance; " +
-    "does the phrase match what customers of this kind of business would type, and does it fit the services listed; which profile audit items or comparison counts are weakest; what changed since the previous scan. " +
+    "Work out what is special about this scan before you write. Consider: does the business appear only near its own address, or fade on one side; " +
+    "does the phrase match what customers of this kind of business would type, and does it fit the services listed; which profile audit items or comparison results are weakest; what changed since the previous scan. " +
     "Then explain the one or two things that matter most. Do not list the counts back: the owner already sees them next to your text. " +
     "Be specific to this business, its services and this phrase. Skip advice that would fit any business, such as simply collecting more reviews or posting regularly, unless the facts show that is the weak point, and then say which fact. " +
     'Each action says exactly what to change and where, in one sentence of at most 25 words, most useful first. Never advise adding keywords to the business name, fake reviews, review gating or fake addresses, and never suggest what customers should write or mention in a review. ' +

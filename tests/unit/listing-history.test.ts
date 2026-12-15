@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { historyFor, otherListings, tagHistory } from "@/lib/listing-history";
-import type { PlacesHistory } from "@/lib/types";
+import { historyFor, otherListings, reportsWithoutCompetitorMovement, tagHistory, withoutCompetitorHistory } from "@/lib/listing-history";
+import type { MonthlyReport, PlacesHistory } from "@/lib/types";
 
 const audit = (score: number, placeId?: string) => ({ score, at: `2026-11-${10 + score % 9}T00:00:00Z`, ...(placeId ? { placeId } : {}) });
 const scan = (id: string, placeId?: string) => ({ id, keyword: "k", radiusKm: 1, ranks: [1], at: "2026-11-10T00:00:00Z", ...(placeId ? { placeId } : {}) });
@@ -27,4 +27,30 @@ test("changing the listing labels old history with the old listing: kept, never 
 test("tagging never relabels entries that already name their listing", () => {
   const h = tagHistory({ profileScores: [audit(40, "B"), audit(50)], scans: [] }, "A");
   assert.deepEqual(h.profileScores.map((a) => a.placeId), ["B", "A"]);
+});
+
+test("competitor counts saved by earlier versions are left out, and everything else stays", () => {
+  const ranks = Array(25).fill(4), reading = { at: "", headline: "h", meaning: "Competitor A is at 23 points", actions: [], phrases: [] };
+  const comparison = (at: string, query: string, placeId = "P1") => ({ at, query, placeId, position: 3, compared: 9, metrics: [{ metric: "Reviews" as never, known: 9, ahead: 7, behind: 2 }], explanation: "7 are ahead" });
+  const old = {
+    profileScores: [{ at: "a", score: 70 }], ownCentre: { lat: 1, lng: 2, placeId: "P1", at: "" },
+    scans: [
+      { id: "s1", keyword: "k", ranks, at: "t", reading, leaders: [{ id: "B", top3: 23, found: 25, avg: 2.2 }, { id: "A", top3: 1, found: 5, avg: 6 }] },
+      { id: "s2", keyword: "k", ranks, at: "t", reading, leaders: [{ id: "A" }] },
+    ],
+    competitors: [comparison("3", "q"), comparison("2", "q"), comparison("1", "other"), comparison("0", "q", "P2")],
+  } as unknown as PlacesHistory;
+  const now = withoutCompetitorHistory(old);
+  assert.deepEqual(now.scans, [{ id: "s1", keyword: "k", ranks, at: "t", leaders: [{ id: "A" }, { id: "B" }] }, old.scans[1]]);
+  assert.deepEqual(now.competitors!.map((c) => [c.at, c.position, c.metrics.length, Boolean(c.explanation)]), [["3", 3, 1, true], ["2", 3, 0, false], ["1", 3, 1, true], ["0", 3, 1, true]]);
+  assert.deepEqual([now.profileScores, now.ownCentre], [old.profileScores, old.ownCentre]);
+  assert.equal(withoutCompetitorHistory(now), now, "nothing left to remove");
+});
+
+test("saved reports lose only the line about competitor movement and what the summary said of it", () => {
+  const rep = (lines: string[], summary?: string) => ({ id: "r", month: "2026-11", generatedAt: "", trigger: "owner", partial: false, business: "b", location: "l", sections: [{ title: "Local visibility (estimate)", available: true, lines }], ...(summary ? { summary } : {}) }) as MonthlyReport;
+  const own = '"dentist" (within 3 km): in the Google Places results at 20 of 25 points.', other = rep([own], "Competitors are ahead on reviews.");
+  const out = reportsWithoutCompetitorMovement([rep([own, '"dentist" competitors since the scan before: 2 gained top-3 points, 1 lost them, 1 new among the leading 5.'], "You were seen at 20 points. Two competitors gained points. Reply to reviews."), other]);
+  assert.deepEqual([out[0].sections[0].lines, out[0].summary, out[1]], [[own], "You were seen at 20 points. Reply to reviews.", other]);
+  assert.equal(reportsWithoutCompetitorMovement(out), out);
 });

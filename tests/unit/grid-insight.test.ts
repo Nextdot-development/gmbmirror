@@ -6,7 +6,7 @@ import type { GridScan } from "@/lib/types";
 
 const scan = (ranks: (number | null)[], extra: Partial<GridScan> = {}): GridScan => ({
   id: "s", keyword: "best ai company in jamshedpur", size: 5, maxKm: 3, source: "places_new", at: "2026-12-15T10:00:00Z", ranks,
-  centre: { lat: 22.80461, lng: 86.20291 }, leaders: [{ id: "ChIJrival00001", top3: 23, found: 25, avg: 2.2 }, { id: "ChIJrival00002", top3: 11, found: 13, avg: 2.5 }], ...extra,
+  centre: { lat: 22.80461, lng: 86.20291 }, leaders: [{ id: "ChIJrival00001" }, { id: "ChIJrival00002" }], ...extra,
 });
 const only = (at: Record<number, number>) => Array.from({ length: 25 }, (_, i) => at[i] ?? null);
 const b = { name: "Example", location: "Jamshedpur", services: ["AI chatbots"], keywords: [] };
@@ -19,7 +19,7 @@ const good = {
 test("the pattern and headline come from the counts", () => {
   const p = gridPattern(scan(only({ 12: 20 })));
   assert.equal(p.level, "patchy");
-  assert.deepEqual([p.centre.found, p.near, p.far.measured, p.everywhere], [1, { found: 0, top3: 0, measured: 8 }, 16, 1]);
+  assert.deepEqual([p.centre.found, p.near, p.far.measured], [1, { found: 0, top3: 0, measured: 8 }, 16]);
   assert.equal(scanHeadline(scan(only({ 12: 20 }))), "You only appear right at your own address.");
   assert.equal(scanHeadline(scan(only({ 12: 2, 7: 5 }))), "You only appear close to your own address.");
   assert.equal(scanHeadline(scan(only({}))), "You were not in the results at any of the 25 points.");
@@ -34,10 +34,12 @@ test("points Google did not answer are left out of the pattern", () => {
   assert.match(scanHeadline(scan(only({}), { points })), /any of the 20 points/);
 });
 
-test("Claude is sent counts only: no Place IDs, no coordinates", () => {
-  const sent = JSON.stringify(scanFacts(b, "a software company", scan(only({ 12: 20 }))));
+test("Claude is sent the owner's counts only: no Place IDs, no coordinates, no competitor figures", () => {
+  const comparison = { at: "", query: "q", position: 4, compared: 17, metrics: [{ metric: "Reviews" as never, known: 17, ahead: 13, behind: 4 }] };
+  const sent = JSON.stringify(scanFacts(b, "a software company", scan(only({ 12: 20 })), { comparison }));
   assert.doesNotMatch(sent, /ChIJ|22\.80|86\.20/);
-  assert.match(sent, /Competitor A/);
+  assert.match(sent, /Reviews: most compared businesses are ahead of the owner/);
+  assert.doesNotMatch(sent, /17|13|Competitor [A-E]/, "the saved reading could repeat them");
 });
 
 test("a reading is accepted only when its figures are in the facts and it promises nothing", () => {

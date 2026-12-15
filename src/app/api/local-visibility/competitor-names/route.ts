@@ -20,6 +20,6 @@ export async function POST(req: Request) {
 
   const { retryAfterSec, ...r } = await competitorNames(user.id, scan.leaders.map((l) => l.id));
   // Names that did load are sent with any error, so the page can show both.
-  const status = !r.error ? 200 : r.reason === "app_limit" ? 429 : r.reason === "google_quota" ? 503 : 502;
+  const status = !r.error ? 200 : r.reason === "app_limit" ? 429 : r.reason === "google_quota" || r.reason === "busy" ? 503 : 502;
   return reply(Object.keys(r.names).length ? 200 : status, r, retryAfterSec ? { "retry-after": String(retryAfterSec) } : {});
 }

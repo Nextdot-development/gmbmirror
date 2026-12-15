@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { competitorNames, resetCompetitorNames } from "@/lib/competitor-names";
 import { gridLimit, placesLimit, competitorNamesLimit, hourlyLimitMessage, take } from "@/lib/ratelimit";
 import { gridPointsPerDay, pointsFreeAt, scanRequests } from "@/lib/grid";
-import { PlacesError } from "@/lib/places";
+import { PlacesError, resetPlacesFallback } from "@/lib/places";
 
 // Competitor names and the Places limits, against a fake fetch: no request leaves the machine.
 const KEY = "AIzaFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKE123";
@@ -24,7 +24,7 @@ function fake(answer: (id: string) => Response | Promise<Response>) {
 }
 const named = (id: string) => json(200, { displayName: { text: `Name ${id.slice(-1)}` } });
 const someone = () => `user-${Math.random()}`;
-beforeEach(() => { process.env.GOOGLE_PLACES_API_KEY = KEY; for (const s of SETTINGS) delete process.env[s]; sent = []; resetCompetitorNames(); });
+beforeEach(() => { process.env.GOOGLE_PLACES_API_KEY = KEY; for (const s of SETTINGS) delete process.env[s]; sent = []; resetCompetitorNames(); resetPlacesFallback(); });
 afterEach(() => { globalThis.fetch = realFetch; Date.now = realNow; for (const s of SETTINGS) delete process.env[s]; });
 
 test("names: one minimal request per different business, invalid IDs never sent", async () => {
@@ -66,7 +66,10 @@ test("names: a Google quota error is called Google's, is not retried, and loaded
   assert.match(r.error!, /^Google's own quota .* not your GMBmirror limit\. It is a per-minute quota, so try again in a minute\./);
   assert.ok(!r.error!.includes(KEY));
   assert.equal(sent.length, 2);
-  // The owner's retry asks only for the missing one.
+  // While Google is paused a retry sends nothing; afterwards it asks only for the missing one.
+  assert.equal((await competitorNames(u, [A, B])).reason, "google_quota");
+  assert.equal(sent.length, 2);
+  resetPlacesFallback();
   fake(named);
   assert.deepEqual((await competitorNames(u, [A, B])).names, { [A]: "Name 1", [B]: "Name 2" });
   assert.equal(sent.length, 3);

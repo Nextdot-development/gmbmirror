@@ -1,5 +1,7 @@
 import "server-only";
+import type { PoolClient } from "pg";
 import { query, tx } from "./db-pg";
+import type { NewJob } from "./jobs";
 import type { Job, JobKind, JobStatus } from "./types";
 
 /**
@@ -36,13 +38,28 @@ export async function pgListJobs(userId: string, loc?: string): Promise<Job[]> {
   return rows.map(toJob);
 }
 
-export type NewJobRow = { kind: JobKind; loc: string; key: string; runAt: Date; payload?: Record<string, string>; maxAttempts?: number };
+/**
+ * Held while a key is planned with `once` and while a job's result is saved, so the planner sees a job either as still
+ * running or as failed, never in between (which would queue a failed job a second time).
+ */
+const lockKey = (c: PoolClient, userId: string, key: string) => c.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [`job/${userId}/${key}`]);
 
-/** Queues a job unless one with the key is live or has succeeded (that one is returned). Atomic. */
-export async function pgEnqueue(userId: string, j: NewJobRow): Promise<Job> {
+/** Queues a job unless one with the key is live or has succeeded, or with `once` has failed (that one is returned). Atomic. */
+export async function pgEnqueue(userId: string, j: NewJob): Promise<Job> {
+  if (j.once) {
+    return tx(async (c) => {
+      await lockKey(c, userId, j.key);
+      const failed = (await c.query<Row>("select * from public.jobs where user_id = $1 and key = $2 and status = 'failed' order by created_at desc limit 1", [userId, j.key])).rows[0];
+      return failed ? toJob(failed) : insertJob(userId, j, async (sql, params) => (await c.query<Row>(sql, params)).rows);
+    });
+  }
+  return insertJob(userId, j, (sql, params) => query<Row>(sql, params));
+}
+
+async function insertJob(userId: string, j: NewJob, query: (sql: string, params: unknown[]) => Promise<Row[]>): Promise<Job> {
   await query("insert into public.accounts (user_id) values ($1) on conflict (user_id) do nothing", [userId]);
   const t = new Date().toISOString();
-  const made = await query<Row>(
+  const made = await query(
     `insert into public.jobs (user_id, location_id, kind, key, status, run_at, max_attempts, payload, log)
      values ($1, $2, $3, $4, 'queued', $5, $6, $7::jsonb, $8::jsonb)
      on conflict (user_id, key) where status in ('queued', 'running', 'waiting', 'succeeded') do nothing
@@ -50,7 +67,7 @@ export async function pgEnqueue(userId: string, j: NewJobRow): Promise<Job> {
     [userId, j.loc, j.kind, j.key, j.runAt, j.maxAttempts ?? 4, JSON.stringify(j.payload ?? {}), JSON.stringify([{ at: t, status: "queued", message: `Scheduled for ${j.runAt.toISOString()}.` }])],
   );
   if (made[0]) return toJob(made[0]);
-  const existing = await query<Row>(
+  const existing = await query(
     "select * from public.jobs where user_id = $1 and key = $2 and status in ('queued', 'running', 'waiting', 'succeeded') limit 1",
     [userId, j.key],
   );
@@ -86,6 +103,7 @@ export async function pgClaimNext(at: Date, leaseSeconds: number): Promise<Claim
  */
 export async function pgFinish(c: Claimed, next: Job): Promise<boolean> {
   return tx(async (cl) => {
+    await lockKey(cl, c.userId, c.job.key);
     const res = await cl.query(
       `update public.jobs set status = $3, run_at = $4, attempts = $5, lease_until = null, lease_token = null, last_error = $6, log = $7::jsonb, updated_at = now()
         where id = $1 and lease_token = $2 and status = 'running'`,
@@ -93,4 +111,32 @@ export async function pgFinish(c: Claimed, next: Job): Promise<boolean> {
     );
     return res.rowCount === 1;
   });
+}
+
+/** Finished jobs are kept this long. A failure is kept longer, because its log is what explains it. */
+const KEEP_DONE_DAYS = 90, KEEP_FAILED_DAYS = 180;
+
+/**
+ * Deletes old finished jobs of every user. Only jobs that are over for good (succeeded, cancelled, failed): one that is
+ * queued, waiting, running or due for another attempt has another status and is never touched, whatever its age. The
+ * latest job of each kind and outcome stays for every location, so there is always an example to look at. The keys of
+ * recurring jobs are at most two months old, so a deleted one is never planned again. Works in small steps, and skips
+ * rows another server is using. Returns how many were deleted.
+ */
+export async function pgPruneJobs(now = new Date(), batch = 1000): Promise<number> {
+  let n = 0;
+  for (let i = 0; i < 20; i++) {
+    const rows = await query(
+      `delete from public.jobs where id in (
+         select j.id from public.jobs j
+          where j.status in ('succeeded', 'cancelled', 'failed')
+            and j.updated_at < $1::timestamptz - make_interval(days => case when j.status = 'failed' then $3::integer else $2::integer end)
+            and exists (select 1 from public.jobs n where n.user_id = j.user_id and n.location_id = j.location_id and n.kind = j.kind and n.status = j.status
+                           and (n.updated_at, n.id) > (j.updated_at, j.id))
+          limit $4 for update of j skip locked)
+       returning id`, [now, KEEP_DONE_DAYS, KEEP_FAILED_DAYS, batch]);
+    n += rows.length;
+    if (rows.length < batch) break;
+  }
+  return n;
 }

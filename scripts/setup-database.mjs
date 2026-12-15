@@ -21,7 +21,9 @@ const root = path.resolve(import.meta.dirname, "..");
 const MIGRATIONS = path.join(root, "supabase/migrations");
 const VERIFY = path.join(root, "supabase/verify/verify_schema.sql");
 const ENV_LOCAL = path.join(root, ".env.local");
-const TABLES = ["accounts", "locations", "location_records", "google_connections", "user_records", "jobs", "rate_limits", "migration_runs"];
+// The tables of the first migration, which has no "-- check:" line of its own, and then every table.
+const CORE = ["accounts", "locations", "location_records", "google_connections", "user_records", "jobs", "rate_limits", "migration_runs"];
+const TABLES = [...CORE, "tracked_keywords", "visibility_scans"];
 const args = new Set(process.argv.slice(2));
 const checkOnly = args.has("--check");
 const migrateOnly = args.has("--migrate");
@@ -163,8 +165,8 @@ async function main() {
     const have = (await db.query("select relname from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r' and relname = any($1)", [TABLES])).rows.map((r) => r.relname);
     const legacy = (await db.query("select to_regclass('public.user_data') is not null t")).rows[0].t;
     const missing = TABLES.filter((t) => !have.includes(t));
-    if (!missing.length) ok("All 8 GMBmirror tables exist");
-    else info(`Tables present: ${have.length}/8${have.length ? ` (${have.join(", ")})` : ""}. Missing: ${missing.join(", ")}`);
+    if (!missing.length) ok(`All ${TABLES.length} GMBmirror tables exist`);
+    else info(`Tables present: ${have.length}/${TABLES.length}${have.length ? ` (${have.join(", ")})` : ""}. Missing: ${missing.join(", ")}`);
     if (legacy) info("An old table public.user_data exists. It is not used and is left untouched.");
 
     // 4. Apply pending migrations (each only adds; each declares how to tell it is applied, in a "-- check:" line).
@@ -172,7 +174,7 @@ async function main() {
     for (const f of readdirSync(MIGRATIONS).filter((x) => x.endsWith(".sql")).sort()) {
       const sql = readFileSync(path.join(MIGRATIONS, f), "utf8");
       const check = sql.match(/^-- check: (.+)$/m)?.[1];
-      const applied = check ? Boolean(Object.values((await db.query(check)).rows[0] ?? {})[0]) : !missing.length;
+      const applied = check ? Boolean(Object.values((await db.query(check)).rows[0] ?? {})[0]) : CORE.every((t) => have.includes(t));
       if (!applied) pending.push({ f, sql });
     }
     if (!pending.length) ok("All migrations applied");
@@ -210,7 +212,7 @@ async function main() {
       const policies = rows.filter((r) => "policyname" in r).length;
       const counts = rows.filter((r) => "count" in r && "table_name" in r);
       const leftovers = rows.find((r) => "leftover_verify_users" in r);
-      rls.every((r) => r.exists && r.rls_on) ? ok("8 tables, Row Level Security on for each") : bad(`Tables or RLS missing: ${rls.filter((r) => !r.exists || !r.rls_on).map((r) => r.table_name).join(", ")}`);
+      rls.every((r) => r.exists && r.rls_on) ? ok(`${rls.length} tables, Row Level Security on for each`) : bad(`Tables or RLS missing: ${rls.filter((r) => !r.exists || !r.rls_on).map((r) => r.table_name).join(", ")}`);
       info(`${rows.filter((r) => "conname" in r).length} foreign keys, ${rows.filter((r) => "indexname" in r).length} indexes, ${policies} read-only policies`);
       failed.length ? failed.forEach((r) => bad(`Check failed: ${r.check_name ?? r.table_without_policies ?? `${r.proname} / ${r.rolname}`}`)) : ok(`${checks.length} security checks passed (own rows only, no token access, no writes from the browser, functions blocked)`);
       Number(leftovers?.leftover_verify_users) === 0 ? ok("Test users rolled back (none left behind)") : bad("Temporary check users were left behind");

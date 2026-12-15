@@ -1,8 +1,8 @@
 import "server-only";
 import { db, type Scope } from "./store";
 import { dropExpiredCoordinates } from "./grid";
-import { historyFor, tagHistory } from "./listing-history";
-import type { AuditRecord, CompetitorSnapshot, GridScan, LatLng, ScanReading } from "./types";
+import { historyFor, reportsWithoutCompetitorMovement, tagHistory, withoutCompetitorHistory } from "./listing-history";
+import type { AuditRecord, CompetitorSnapshot, GridScan, LatLng, MonthlyReport, PlacesHistory, ScanReading } from "./types";
 
 /**
  * Every write to a location's listing history (profile audits, competitor comparisons, grid scans). These checks wait
@@ -48,16 +48,26 @@ export const relabelHistory = (scope: Scope, oldId: string) => db.updatePlaces(s
 export const recordOwnCentre = (scope: Scope, placeId: string, point: LatLng) =>
   db.updatePlaces(scope, (h) => ({ ...h, ownCentre: { lat: point.lat, lng: point.lng, placeId, at: new Date().toISOString() } }));
 
-/** Deletes Google-derived coordinates that have reached Google's storage limit, for every location of these users. */
-export async function expireCoordinates(userIds: string[], now = Date.now()): Promise<void> {
+/**
+ * The daily clean-up of stored listing data, for every location of these users: deletes Google-derived coordinates that
+ * have reached Google's storage limit, and competitor counts that earlier versions stored in scans and reports.
+ */
+export async function cleanStoredHistory(userIds: string[], now = Date.now()): Promise<void> {
+  const clean = (h: PlacesHistory): PlacesHistory | undefined => {
+    const kept = withoutCompetitorHistory(h), scans = dropExpiredCoordinates(kept.scans ?? [], now);
+    return scans ? { ...kept, scans } : kept === h ? undefined : kept;
+  };
+  const cleanReports = (list: MonthlyReport[]) => {
+    const kept = reportsWithoutCompetitorMovement(list);
+    return kept === list ? undefined : kept;
+  };
   for (const userId of userIds) {
     for (const loc of (await db.getLocations(userId)).ids) {
       const scope = { userId, loc };
-      if (!dropExpiredCoordinates((await db.getPlaces(scope)).scans, now)) continue;
-      await db.updatePlaces(scope, (h) => {
-        const scans = dropExpiredCoordinates(h.scans, now);
-        return scans && { ...h, scans };
-      });
+      // Read as stored (not through getPlaces, which already leaves the old counts out); written only when needed.
+      if (clean(await db.getLocal(scope, "places", NONE))) await db.updateLocal(scope, "places", NONE, clean);
+      if (cleanReports(await db.getLocal(scope, "reports", []))) await db.updateLocal(scope, "reports", [], cleanReports);
     }
   }
 }
+const NONE: PlacesHistory = { profileScores: [], scans: [] };
