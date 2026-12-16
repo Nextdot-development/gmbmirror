@@ -37,6 +37,8 @@ import { dashboardReturn } from "@/lib/return-to";
 import { categoryQuery, competitors, findPlaces, isNotFound, placeSummary, profileAudit, validPlaceId, type AuditItem, type PlaceSummary } from "@/lib/places";
 import { conclusive, GRID_SIZE, parsePoint, previousOf } from "@/lib/grid";
 import { scanFacts } from "@/lib/grid-insight";
+import { runCitationAudit } from "@/lib/citation-audit";
+import { afterAnswer, DIRECTORIES, directoriesFor, isDirectory, isOwnerCheck, pastedUrl, phonesIn, type Answer, type Seen } from "@/lib/citations";
 import { labelMatches, type DiscoveryMatch } from "@/lib/discovery";
 
 export type FormState = {
@@ -1410,4 +1412,73 @@ export async function contactAction(_: FormState, fd: FormData): Promise<FormSta
   const out = await sendSupportMessage({ ...parsed.data, userId: user?.id });
   if (out.status === "accepted") return { ok: "Thank you. Your message was sent. We answer by email, usually within two working days." };
   return { error: `Your message could not be sent right now. Please write to ${BRAND_EMAIL} directly.`, values: vals(fd) };
+}
+
+/* ---------------- Citation Audit ---------------- */
+
+export type CitationState = FormState & { seen?: Record<string, Seen>; failed?: string[] };
+
+const citationSchema = z.object({
+  name: z.string().trim().min(2, "Enter the business name.").max(120),
+  address: z.string().trim().min(8, "Enter the full address with its PIN code. Without it nothing can be compared.").max(300),
+  phone: z.string().trim().max(60).refine((v) => !v || phonesIn(v).length > 0, "Enter a 10-digit phone number, or leave this empty."),
+  website: websiteField,
+});
+
+/** Tabs opened before the owner switched business must not act on the one now shown. */
+const otherLocation = (scope: Scope, fd: FormData) => (fd.get("loc") === scope.loc ? null : "You switched to another business in the meantime. Reload the page and try again.");
+
+/** Searches the chosen directories for the owner's listings. `only`: one directory ("Check again"). */
+export async function startCitationAuditAction(prev: CitationState, fd: FormData): Promise<CitationState> {
+  const { scope } = await requireScope();
+  const values = { ...vals(fd, ["only"]), directory: fd.getAll("directory").join(",") }, only = fd.get("only"), seen = prev.seen;
+  const moved = otherLocation(scope, fd);
+  if (moved) return { error: moved, values, seen };
+  const b = await db.getBusiness(scope);
+  if (!b) return { error: "Add your business details first.", values, seen };
+  const parsed = citationSchema.safeParse({ name: fd.get("name") ?? "", address: fd.get("address") ?? "", phone: fd.get("phone") ?? "", website: fd.get("website") ?? "" });
+  if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error), values, seen };
+  const directories = directoriesFor(b.type).filter((d) => (only ? only === d : fd.getAll("directory").includes(d)));
+  if (!directories.length) return { error: "Choose at least one directory.", values, seen };
+  if (!env.anthropicConfigured()) return { error: "Searching is not set up on this server (ANTHROPIC_API_KEY is missing).", values, seen };
+  const r = await runCitationAudit(scope, { ...parsed.data, aliases: b.aliases, city: b.location }, directories);
+  revalidatePath("/app/citation-audit");
+  if ("error" in r) return { error: r.error, values, seen };
+  const names = r.failed.map((d) => DIRECTORIES[d].label).join(", ");
+  return { values, seen: { ...seen, ...r.seen }, failed: r.failed, ...(names ? { error: `Couldn't search ${names} this time. This says nothing about your listing there. Press Check again to retry.` } : { ok: "Search finished. Open each suggestion and tell us if it is yours." }) };
+}
+
+/** The owner's answer about one directory. Only these answers can confirm a listing or say that there is none. */
+export async function answerCitationAction(_: FormState, fd: FormData): Promise<FormState> {
+  const { scope } = await requireScope();
+  const moved = otherLocation(scope, fd);
+  if (moved) return { error: moved };
+  const b = await db.getBusiness(scope);
+  const d = fd.get("directory"), kind = fd.get("answer"), raw = String(fd.get("url") ?? "");
+  if (!b || !isDirectory(d) || !directoriesFor(b.type).includes(d)) return { error: "Choose a directory from the list." };
+  let answer: Answer;
+  const check = fd.get("check");
+  if (kind === "check") {
+    const p = pastedUrl(raw, d);
+    if ("error" in p || !isOwnerCheck(check)) return { error: "Choose one of the answers." };
+    answer = { kind, url: p.url, check };
+  } else if (kind === "not_listed" || kind === "undo") answer = { kind };
+  else if (kind === "mine" || kind === "not_mine" || kind === "paste") {
+    const p = pastedUrl(raw, d);
+    if ("error" in p) return { error: p.error, values: { url: raw.slice(0, 500) } };
+    answer = { kind, url: p.url };
+  } else return { error: "Choose one of the answers." };
+  let known = true;
+  try {
+    await db.updateCitations(scope, (cur) => {
+      const next = afterAnswer(cur.directories[d], answer.kind === "check" ? { ...answer, details: cur.details } : answer, new Date().toISOString());
+      known = Boolean(next);
+      return next && { ...cur, directories: { ...cur.directories, [d]: next } };
+    });
+  } catch (e) {
+    console.error("[citations] could not save an answer:", (e as Error).message);
+    return { error: "Your answer could not be saved. Try again." };
+  }
+  revalidatePath("/app/citation-audit");
+  return known ? {} : { error: "That suggestion has changed. Look at the list again." };
 }

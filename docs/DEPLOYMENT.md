@@ -90,6 +90,8 @@ Names are exactly as the code reads them. **Public** means compiled into browser
 | `GRID_POINTS_PER_DAY`, `PLACES_REQUESTS_PER_HOUR`, `COMPETITOR_NAMES_PER_HOUR` | no | no | Per user. Defaults 500, 500, 100. A value already set here wins over the default. |
 | `PLACES_QPM_GUARD` | no | no | Google Places requests a minute, all users together, per Google method. Default 300, at least 25. At most half of the quota shown in Google Cloud. After a 429 from Google that method pauses for everyone until Google's retry time. |
 | `COMPETITOR_NAME_CACHE_SECONDS` | no | **set to `0`** | `0` turns the name cache off. **If unset, the code keeps names in memory for 600 seconds**, which Google's policy does not clearly allow. At most 3600. |
+| `CITATION_SEARCH` | no | no | Citation Audit's web search. Unset or `on`: all directories. `off`: none. A list such as `facebook,practo`: only those (leaves out Justdial, for example). Anything else counts as off. Owners can still add their own links. |
+| `CITATION_CHECKS_PER_DAY`, `CITATION_CHECKS_PER_WEEK`, `CITATION_CHECKS_PER_DAY_TOTAL` | no | no | Directories searched per user and day, per user and week, and by all users together a day. Defaults 12, 25, 200. One costs about $0.04. |
 | `AI_EXTRA_PROVIDERS`, `OPENAI_*`, `GEMINI_*` | no | no | Leave `AI_EXTRA_PROVIDERS` unset (Claude only). |
 | `GOOGLE_SITE_VERIFICATION` | yes (in page HTML, by design) | for verification | Search Console HTML-tag code; proves domain ownership for Google OAuth. |
 | `RESEND_API_KEY` | no | for email | Resend API key (`re_…`, sending access). Without it and `EMAIL_FROM`, no email is sent and the app says so. |

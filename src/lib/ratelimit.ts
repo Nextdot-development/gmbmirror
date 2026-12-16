@@ -85,6 +85,16 @@ export const placesMinuteLimit = (): Limit => ({ limit: Math.max(25, positiveSet
 /** Competitor names read from Google per user and hour. Names still in the short cache are not counted. */
 export const competitorNamesLimit = (): Limit => ({ limit: positiveSetting("COMPETITOR_NAMES_PER_HOUR", 100), windowMs: HOUR_MS });
 
+/**
+ * Citation Audit: directories searched, one paid Claude web search each (about $0.04). Per user and day, per user and
+ * week, and for all users together a day, so many new accounts cannot run up the bill either.
+ */
+export const citationLimits = (userId: string): { key: string; limit: Limit; what: string }[] => [
+  { key: `citations:day:${userId}`, limit: { limit: positiveSetting("CITATION_CHECKS_PER_DAY", 12), windowMs: 24 * HOUR_MS }, what: "a day" },
+  { key: `citations:week:${userId}`, limit: { limit: positiveSetting("CITATION_CHECKS_PER_WEEK", 25), windowMs: 7 * 24 * HOUR_MS }, what: "a week" },
+  { key: "citations:everyone", limit: { limit: positiveSetting("CITATION_CHECKS_PER_DAY_TOTAL", 200), windowMs: 24 * HOUR_MS }, what: "" },
+];
+
 function prune(now: number) {
   for (const [k, b] of buckets) if (b.resetAt <= now) buckets.delete(k);
   // Still full of live buckets: drop the oldest so memory stays bounded.

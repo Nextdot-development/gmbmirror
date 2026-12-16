@@ -98,13 +98,14 @@ export default function Privacy() {
       </Sec>
 
       <Sec id="ai" title="5. AI processing (Anthropic Claude)">
-        <p>{BRAND.name} uses one AI provider: Anthropic&apos;s Claude, through Anthropic&apos;s commercial API. Requests are sent when you ask for a draft or explanation, when you run a visibility grid scan, when your dashboard recommendations are updated, or when automation you turned on drafts a reply. What is sent:</p>
+        <p>{BRAND.name} uses one AI provider: Anthropic&apos;s Claude, through Anthropic&apos;s commercial API. Requests are sent when you ask for a draft or explanation, when you run a visibility grid scan or a citation audit, when your dashboard recommendations are updated, or when automation you turned on drafts a reply. What is sent:</p>
         <Table label="What is sent to Anthropic" head={["Feature", "Sent to Anthropic"]} rows={[
           ["Review reply drafts and rewrites", "Review text with phone numbers and emails removed, reviewer first name, star rating, your business name, category, city and services, your current draft, a few of your earlier published replies (for style)."],
           ["Post drafts", "Your topic, business details and services, the chosen button, the text of your last few posts."],
           ["Performance explanation", "Your performance totals and their change (no review text)."],
           ["Competitor explanation", "Counts and averages from the comparison (no competitor names)."],
           ["Visibility grid reading", "Your business name, category, city, services and search phrases, and counts from the scan, your profile audit and the comparison (no competitor names, no coordinates)."],
+          ["Citation Audit", "The business name, address and city you enter, the link of a listing you confirmed, and the directory to look in. Claude searches the web for them."],
           ["Monthly report summary", "The report's figures and statements."],
           ["Growth recommendations and action drafts", "Your business details and summary figures from your checks."],
           ["AI visibility estimates", "Your business name, category, city, other names and the questions being estimated."],

@@ -5,7 +5,7 @@ import path from "node:path";
 import { env } from "./env";
 import { withoutCompetitorHistory } from "./listing-history";
 import { pgLocationSummaries, type SummaryRow, pgDelete, pgGetMany, pgDeleteAccount, pgGet, pgListUserIds, pgSet, pgUpdate } from "./db-pg";
-import type { Business, GoogleConnection, GrowthState, GuideProgress, LocationSummary, PostDraft, ReplyDraft, VisibilityCheck, PlacesHistory } from "./types";
+import type { Business, CitationAudit, GoogleConnection, GrowthState, GuideProgress, LocationSummary, PostDraft, ReplyDraft, VisibilityCheck, PlacesHistory } from "./types";
 
 /**
  * One tiny key value layer per user. Demo mode writes a JSON file under .data.
@@ -129,7 +129,7 @@ async function delKey(userId: string, key: string) {
 export type Scope = { userId: string; loc: string };
 export const MAIN_LOCATION = "main";
 const keyFor = (s: Scope, key: string) => (s.loc === MAIN_LOCATION ? key : `loc:${s.loc}:${key}`);
-const LOCATION_KEYS = ["business", "checks", "google", "replies", "posts", "guide", "places", "growth", "automation_log", "reports", "share_events", "review_stats", "insights_notes", "gbp_scores"];
+const LOCATION_KEYS = ["business", "checks", "google", "replies", "posts", "guide", "places", "growth", "automation_log", "reports", "share_events", "review_stats", "insights_notes", "gbp_scores", "citations"];
 /** Per-location records that have their own tables in Supabase mode (rank-store.ts); in demo mode they are keys like the others. */
 const TABLE_KEYS = ["tracked_keywords", "visibility_scans"];
 
@@ -191,6 +191,9 @@ export const db = {
   }),
   getGrowth: (s: Scope) => get<GrowthState>(s, "growth", { completed: [], drafts: {} }),
   saveGrowth: (s: Scope, g: GrowthState) => set(s, "growth", g),
+
+  getCitations: (s: Scope) => get<CitationAudit>(s, "citations", { directories: {} }),
+  updateCitations: (s: Scope, fn: (cur: CitationAudit) => CitationAudit | undefined) => updateKey<CitationAudit>(s.userId, keyFor(s, "citations"), { directories: {} }, fn),
 
   /** Any other per-location record (automation log, reports, share counts, AI cache). */
   getLocal: <T>(s: Scope, key: string, fallback: T) => get<T>(s, key, fallback),

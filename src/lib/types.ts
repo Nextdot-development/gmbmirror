@@ -425,3 +425,35 @@ export type LocationSummary = {
   accountType?: string;
   status: "none" | "connected" | "reconnect" | "choose" | "lost";
 };
+
+/* ---------------- Citation Audit ---------------- */
+
+export type Directory = "justdial" | "facebook" | "practo" | "sulekha";
+/** match / mismatch: read in text the search quoted. not_shown: no such value there. unverified: a hint, or not enough to decide. */
+export type CitationVerdict = "match" | "mismatch" | "not_shown" | "unverified";
+/** One directory page: its link and our own comparison results. No text, name, address or number from the page is kept. */
+export type CitationListing = {
+  url: string; name: CitationVerdict; address: CitationVerdict; phone: CitationVerdict; website: CitationVerdict;
+  /** When it was compared, and a fingerprint of the business details it was compared with. Missing: never compared. */
+  at?: string; details?: string;
+};
+/** What the owner says they read on a listing they confirmed. Kept apart from what the search showed. */
+export type OwnerCheckAnswer = "address" | "phone" | "both" | "incorrect" | "cannot";
+/** details: the fingerprint of the business details at that time. Missing: no audit had run yet. */
+export type OwnerCheck = { answer: OwnerCheckAnswer; at: string; details?: string };
+export type CitationRecord = {
+  checkedAt?: string;
+  search?: "found" | "empty" | "failed";
+  /** Suggested pages, best first. */
+  listings: CitationListing[];
+  /** Links the owner said are not theirs. */
+  rejected: string[];
+  confirmed?: { kind: "listing"; url: string; source: "search" | "owner"; at: string; check?: OwnerCheck } | { kind: "not_listed"; at: string };
+};
+export type CitationAudit = {
+  /** Fingerprint of the details used by the latest audit. */
+  details?: string;
+  directories: Partial<Record<Directory, CitationRecord>>;
+  /** An audit in progress; it counts as ended after `until`. */
+  running?: { token: string; until: string };
+};

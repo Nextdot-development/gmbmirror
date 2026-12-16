@@ -45,14 +45,12 @@ export async function checkAiAllowance(): Promise<void> {
 export async function recordAiUsage(feature: string, inputTokens: number, outputTokens: number): Promise<void> {
   const u = await currentUser();
   if (!u) return;
-  const usage = await db.getUserKey<AiUsage>(u, "ai_usage", {});
   const m = month();
-  const cur = usage[m] ?? { calls: 0, inputTokens: 0, outputTokens: 0, byFeature: {} };
-  cur.calls += 1;
-  cur.inputTokens += inputTokens;
-  cur.outputTokens += outputTokens;
-  cur.byFeature[feature] = (cur.byFeature[feature] ?? 0) + 1;
-  // Keep the last 12 months.
-  const keep = Object.fromEntries(Object.entries({ ...usage, [m]: cur }).sort(([a], [b]) => b.localeCompare(a)).slice(0, 12));
-  await db.saveUserKey(u, "ai_usage", keep);
+  // One step, so calls made side by side (a citation audit) are all counted.
+  await db.updateUserKey<AiUsage>(u, "ai_usage", {}, (usage) => {
+    const was = usage[m] ?? { calls: 0, inputTokens: 0, outputTokens: 0, byFeature: {} };
+    const cur = { calls: was.calls + 1, inputTokens: was.inputTokens + inputTokens, outputTokens: was.outputTokens + outputTokens, byFeature: { ...was.byFeature, [feature]: (was.byFeature[feature] ?? 0) + 1 } };
+    // Keep the last 12 months.
+    return Object.fromEntries(Object.entries({ ...usage, [m]: cur }).sort(([a], [b]) => b.localeCompare(a)).slice(0, 12));
+  });
 }

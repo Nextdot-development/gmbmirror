@@ -82,7 +82,7 @@ const lock = (c: PoolClient, userId: string, what: string) => c.query("select pg
 /** Per-user records shared by every location (supabase/migrations: user_records). */
 export const USER_KEYS = ["ai_usage", "notifications", "email_log"];
 
-export const PG_LOCATION_KEYS = ["business", "checks", "replies", "posts", "guide", "places", "growth", "automation_log", "reports", "share_events", "review_stats", "insights_notes", "gbp_scores"];
+export const PG_LOCATION_KEYS = ["business", "checks", "replies", "posts", "guide", "places", "growth", "automation_log", "reports", "share_events", "review_stats", "insights_notes", "gbp_scores", "citations"];
 
 type Route = { t: "index" } | { t: "user"; key: string } | { t: "google"; loc: string } | { t: "loc"; loc: string; key: string };
 

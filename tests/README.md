@@ -30,6 +30,7 @@ Run one browser file or one viewport: `npx playwright test posts`, `npx playwrig
 | `unit/gbp.test.ts` | Google Business Profile client: base-URL guard, error kinds, account/location/review paging, reply byte limit, post bodies and update masks, insights periods, retries, PKCE, code exchange and scope refusal, token refresh and `invalid_grant`, connection statuses, automatic location choice |
 | `unit/review-safety.test.ts` | Review classification (negative, rating-only, health and complaint terms in English, Hindi, Hinglish), contact data removed before Claude, reply checks, automatic-publishing rules |
 | `unit/profile-score-pdf.test.ts` | Business Profile score (points, unknown items left out, fix steps) and the built-in PDF writer |
+| `unit/citations.test.ts` | Citation Audit: links accepted, values read from quotes, matching rules, owner answers and checks, statuses and score, search switch, what is sent and saved |
 | `unit/jobs-locations.test.ts` | Job queue (duplicate keys, cancel, priority run, back-off, attempts, waiting, crashed-run lease) and location isolation, against a temporary store |
 | `unit/client-address.test.ts` | Client address for rate limits: trusted-proxy hops, forged entries ignored, IPv6 /64 grouping, `TRUSTED_PROXY_HOPS` startup check |
 
@@ -92,6 +93,7 @@ Tests run one at a time (`workers: 1`), because the mock AI holds one answer at 
 | `growth.spec.ts` | Categories, checklist from Google, competitor gaps, rank history, dashboard health, Claude recommendations (cached; no Google content sent), action plans and drafts, Claude failure, unusable answers, missing data, old category names, phone layout | desktop |
 | `branding.spec.ts` | GMBmirror name in titles, metadata, logo, manifest and share image; gmbmirror@gmail.com as mailto links (footer, legal pages, 404, login, Settings) and in the report PDF; no old name on any page | desktop, mobile |
 | `completion.spec.ts` | Visibility grid (25 points within 3 km, what Google is asked, competitor movement, names on request, points Google did not answer, location confirmed by the owner, daily points across locations, old scans); removing one location (typed name, only its data deleted, last one kept); Hindi report PDF (embedded fonts, no missing glyphs); a scheduled post whose answer from Google was lost is found on Google, not posted twice | desktop, mobile |
+| `citation-audit.spec.ts` | Citation Audit: search, suggestions, owner answers and checks, pasted links, score, failed search and retry, search switched off, another business | desktop, mobile |
 | `places-errors.spec.ts` | Google's own error reason shown without the key; the visibility grid saves nothing and keeps the phrase after a failed scan | desktop |
 | `partial-results.spec.ts` | One provider fails; every provider fails; partial checks count toward the limit | desktop |
 | `rate-limit-spoofing.spec.ts` | Forged `x-forwarded-for` cannot escape the signup or login limits, behind a proxy or with none | desktop |

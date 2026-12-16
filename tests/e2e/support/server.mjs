@@ -101,7 +101,8 @@ const gbpEnv = {
 };
 const directEnv = { ...base, NEXT_PUBLIC_APP_URL: `http://localhost:${DIRECT_PORT}`, TRUSTED_PROXY_HOPS: "0" };
 const { GOOGLE_PLACES_API_KEY: _pk, GOOGLE_PLACES_BASE_URL: _pb, ...noPlacesEnv } = base;
-const noplacesEnv = { ...noPlacesEnv, NEXT_PUBLIC_APP_URL: `http://localhost:${NOPLACES_PORT}` };
+// It also has the Citation Audit search switched off.
+const noplacesEnv = { ...noPlacesEnv, CITATION_SEARCH: "off", NEXT_PUBLIC_APP_URL: `http://localhost:${NOPLACES_PORT}` };
 // partial also has no Google sign-in set up, for the "not configured" state of the Google page.
 const { GOOGLE_CLIENT_ID: _id, GOOGLE_CLIENT_SECRET: _secret, ...noGoogle } = base;
 // It also has a deliberately invalid Places key, so Google really answers "invalid key" (needs internet).
@@ -419,6 +420,21 @@ function growthAnswer(user) {
   });
 }
 
+/* ---------- Claude web search stand-in (Citation Audit): made-up pages about the test businesses ---------- */
+function searchAnswer(j) {
+  const domain = j.tools[0].allowed_domains[0], name = j.messages[0].content.match(/Business: (.+)/)[1];
+  const page = {
+    "justdial.com": [["https://www.justdial.com/Bhubaneswar/Zentrix-Skin-Clinic-Near-Park/0674PX_BZDET?x=1", `${name} in Saheed Nagar,Bhubaneswar - Justdial`, "Plot 12, Saheed Nagar, Bhubaneswar - 751007"],
+      ["https://www.justdial.com/Bhubaneswar/Zentrix-Skin-Clinic-Old/0674PY_BZDET", `${name} in Patia,Bhubaneswar - Justdial`, "Plot 90, KIIT Road, Patia, Bhubaneswar - 751024"]],
+    "facebook.com": [["https://www.facebook.com/zentrixskin", `${name} | Facebook`, "Plot 12, Saheed Nagar, Bhubaneswar 751007 +91 99999 11111"]],
+    "practo.com": [["https://evil.example/practo.com/clinic/x", name, "Plot 12, Saheed Nagar, Bhubaneswar 751007"]],
+  }[domain] ?? [];
+  return { stop_reason: "end_turn", usage: { input_tokens: 12000, output_tokens: 500, server_tool_use: { web_search_requests: 1 } }, content: [
+    { type: "web_search_tool_result", content: page.map(([url, title]) => ({ type: "web_search_result", url, title })) },
+    ...page.map(([url, , cited_text]) => ({ type: "text", text: "The address.", citations: [{ type: "web_search_result_location", url, cited_text }] })),
+  ] };
+}
+
 let mode = "named";
 let answer = "";
 let calls = [];
@@ -496,6 +512,7 @@ http
         res.writeHead(200, { "content-type": "text/html" });
         return res.end("<html>gateway error</html>");
       }
+      if (j.tools?.[0]?.name === "web_search") return mode === `search-fail:${j.tools[0].allowed_domains[0]}` ? send(529, { error: { type: "overloaded_error" } }) : setTimeout(() => send(200, searchAnswer(j)), 300);
       if (system.startsWith("You prioritise growth")) return text(mode === "growth-bad" ? "Here are my thoughts, not JSON." : growthAnswer(calls.at(-1).user));
       if (system.includes("Return only a JSON array of three strings")) return text(JSON.stringify([
         "Version one from mock Claude: monsoon skin care basics for families in Bhubaneswar, with simple daily steps.",
