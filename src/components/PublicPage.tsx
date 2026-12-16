@@ -4,8 +4,8 @@ import { Footer } from "./Footer";
 import { TRUST_PAGES, LEGAL } from "@/lib/legal";
 
 /** The layout of the public trust pages: the site navigation, a menu of the trust pages, the content, the footer. */
-export function PublicPage({ current, eyebrow = "Trust", title, lead, updated = true, children }: {
-  current: (typeof TRUST_PAGES)[number]["href"]; eyebrow?: string; title: string; lead?: React.ReactNode; updated?: boolean; children: React.ReactNode;
+export function PublicPage({ current, eyebrow = "Trust", title, lead, updated = LEGAL.updated, children }: {
+  current: (typeof TRUST_PAGES)[number]["href"]; eyebrow?: string; title: string; lead?: React.ReactNode; updated?: string | false; children: React.ReactNode;
 }) {
   return (
     <>
@@ -28,7 +28,7 @@ export function PublicPage({ current, eyebrow = "Trust", title, lead, updated = 
             <p className="eyebrow">{eyebrow}</p>
             <h1 className="heading-3 mt-3">{title}</h1>
             {lead ? <div className="body-2 mt-4 text-muted">{lead}</div> : null}
-            {updated ? <p className="caption-2 mt-3 text-muted">Last updated {LEGAL.updated}</p> : null}
+            {updated ? <p className="caption-2 mt-3 text-muted">Last updated {updated}</p> : null}
             <div className="mt-10 flex flex-col gap-10">{children}</div>
           </article>
         </div>

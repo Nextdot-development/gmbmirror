@@ -3,8 +3,10 @@
  * (the page uses neutral wording instead), so nothing is invented. See docs/COMPLIANCE_AUDIT.md for the open items.
  */
 export const LEGAL: {
-  /** Date the legal pages were last changed (shown on each page). */
+  /** Date the legal pages were last changed (shown on each page without a date of its own). */
   updated: string;
+  /** Date the privacy policy was last changed. */
+  privacyUpdated: string;
   /** Legal name of the person or company that operates GMBmirror. */
   operator?: string;
   /** Postal address for legal notices. */
@@ -13,6 +15,7 @@ export const LEGAL: {
   governingLaw?: string;
 } = {
   updated: "11 December 2026",
+  privacyUpdated: "16 December 2026",
 };
 
 /** The public trust pages, in menu order. */

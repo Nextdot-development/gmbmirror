@@ -53,6 +53,18 @@ test.describe("public trust pages", () => {
     for (const provider of ["Supabase", "Vercel", "Anthropic", "Google", "Resend"]) await expect(page.locator("#sharing")).toContainText(provider);
   });
 
+  test("the privacy policy says what Citation Audit stores, uses and sends, and has its own date", async ({ page }) => {
+    await page.goto("/privacy");
+    await expect(page.getByText("Last updated 16 December 2026")).toBeVisible();
+    for (const stored of ["listing links (URLs)", "comparison results", "your answers when you verify a listing", "date and time of checks"]) await expect(page.locator("#collect")).toContainText(stored);
+    await expect(page.locator("#google")).toContainText("may be filled in from your connected Google Business Profile");
+    await expect(page.locator("#use")).toContainText("To run a Citation Audit when you ask for one");
+    // Must stay true of searchDirectory in src/lib/ai.ts.
+    await expect(page.locator("#ai")).toContainText("Your phone number and website are not sent.");
+    await page.goto("/terms");
+    await expect(page.getByText("Last updated 11 December 2026")).toBeVisible();
+  });
+
   test("sitemap and robots list the public pages and keep the app private", async ({ request }) => {
     const map = await (await request.get("/sitemap.xml")).text();
     for (const p of PAGES) expect(map).toContain(`${p.path}</loc>`);

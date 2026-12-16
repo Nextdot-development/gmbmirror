@@ -30,7 +30,7 @@ const mail = <a href={`mailto:${BRAND.email}`}>{BRAND.email}</a>;
 
 export default function Privacy() {
   return (
-    <PublicPage current="/privacy" title="Privacy policy" lead={<p>This policy explains what {BRAND.name} collects, why, where it is stored, who processes it on our behalf, how long it is kept and how you can delete it. It describes how the service actually works today.</p>}>
+    <PublicPage current="/privacy" title="Privacy policy" updated={LEGAL.privacyUpdated} lead={<p>This policy explains what {BRAND.name} collects, why, where it is stored, who processes it on our behalf, how long it is kept and how you can delete it. It describes how the service actually works today.</p>}>
       <Contents items={SECTIONS} />
 
       <Sec id="who" title="1. Who we are">
@@ -49,6 +49,7 @@ export default function Privacy() {
           ["Your content", "Reply drafts and their history, posts (text, button, event or offer details, photo links, schedules), notes, checklist progress, reports, ChatGPT guide notes.", "You, or AI drafts you request"],
           ["Activity records", "Automation log (what automation did and why), background job history, monthly count of AI requests per feature, log of emails sent to you, review-request share counts (WhatsApp shares started, QR downloads, copies).", "Created by the service"],
           ["Public listing data", "Results from Google Maps Platform (Places API) for the business finder, the public listing audit, competitor comparisons and the local visibility grid: names, ratings, review counts, categories and positions of businesses in search results.", "Google Places API"],
+          ["Citation Audit", "For each directory: listing links (URLs) found by the search or added by you, comparison results (whether the name, address, phone number and website match your details), your answers when you verify a listing, and the date and time of checks and answers. We also store a short code that shows whether your business details have changed since the last check.", "Created by the service from web search results and your answers"],
           ["Technical data", "Your IP address, used briefly for rate limits and to protect logins; request records kept by our hosting provider.", "Your browser"],
           ["Messages to us", "Name, email address and message when you use the contact form or email us.", "You"],
         ]} />
@@ -66,7 +67,7 @@ export default function Privacy() {
           ["Business Profile account name", "Show which account is connected. Connections made before this change may also hold the Google account email, kept only while connected.", "Yes, while connected."],
           ["Access and refresh tokens", "Call the Business Profile APIs for you, including scheduled posts and review automation you turn on.", "Yes, encrypted (see section 9), while connected. Deleted on disconnect or deletion."],
           ["Business accounts and locations", "Let you choose which location to manage.", "Only the chosen location: its Google resource name, title, address and Place ID."],
-          ["Business profile (name, address, phone, website, category, description, opening hours, open and verification status)", "Show your profile, fill in your business details, calculate your profile score, write posts and reports.", "Yes: the latest copy, refreshed from Google while connected."],
+          ["Business profile (name, address, phone, website, category, description, opening hours, open and verification status)", "Show your profile, fill in your business details, calculate your profile score, write posts and reports, fill in the details for a Citation Audit.", "Yes: the latest copy, refreshed from Google while connected."],
           ["Reviews (text, star rating, reviewer display name, date, existing reply)", "Show your reviews, draft replies, run the review automation you choose, count reviews and ratings over time.", "Review text is read from Google each time and not stored. We store your replies and their history (linked to Google's review ID) and review counts and average rating over time."],
           ["Posts", "Publish and update the posts you approve and show their status on Google.", "Your posts, with Google's post ID, state and link."],
           ["Performance metrics (views, searches, calls, website clicks, direction requests, bookings and similar)", "Show performance, compare periods, include them in reports, explain them on request.", "Yes: recent totals, daily views and up to six months of monthly totals."],
@@ -82,6 +83,7 @@ export default function Privacy() {
           "People do not read your Google user data unless you ask us to (for example in a support request), it is needed for security or to investigate abuse, it is required by law, or the data has been aggregated and anonymised for internal operations.",
         ]} />
         <p><strong>AI processing of Google data.</strong> To write a reply draft, the review text (with phone numbers and email addresses removed first), the reviewer&apos;s first name and the star rating are sent to Anthropic. When you ask for an explanation of your performance, the metric totals are sent. Section 5 lists everything that goes to Anthropic.</p>
+        <p><strong>Citation Audit.</strong> The business name, address, phone number and website used for a Citation Audit may be filled in from your connected Google Business Profile. You can review and edit them before you start. When you start a search, the business name and address, with your city, are sent to Anthropic so Claude can look for your listings. The phone number and website are not sent: our own server compares them with what the search finds.</p>
         <p><strong>Disconnecting.</strong> Use <strong>Disconnect</strong> on the Google profile page or in Settings. {BRAND.name} asks Google to cancel its access and deletes the stored tokens, the chosen location, the profile copy and the performance data for that location. (If several of your locations use the same Google account, access is cancelled when the last of them disconnects.) You can also remove {BRAND.name} at any time from <a href="https://myaccount.google.com/connections" rel="noopener noreferrer" target="_blank">your Google account&apos;s connections</a>.</p>
         <p><strong>Deleting Google-derived data.</strong> Your reply history, review counts and profile score history, and business details you chose to fill in from Google, remain after disconnecting so your records stay complete. Delete them with <strong>Delete my business data</strong> or <strong>Delete my account</strong> in Settings, or ask us at {mail}. See <Link href="/data-deletion">data deletion</Link>. Replies and posts already published stay on Google; remove them on Google if you wish.</p>
       </Sec>
@@ -89,6 +91,7 @@ export default function Privacy() {
       <Sec id="use" title="4. How we use information">
         <Bullets items={[
           "To provide the service: your dashboard, reviews, replies, posts, schedules, reports, visibility grid, visibility estimates and recommendations.",
+          "To run a Citation Audit when you ask for one: find your business's listings on other directories, compare their name, address, phone number and website with your details, and show you the result.",
           "To run what you scheduled or turned on, in the background (scheduled posts, review automation, profile refreshes, monthly reports).",
           "To send the emails described in section 6 (sign-up confirmation, password reset, security notices, and the notifications you choose).",
           "To keep the service secure: rate limits, login protection, preventing abuse.",
@@ -105,7 +108,7 @@ export default function Privacy() {
           ["Performance explanation", "Your performance totals and their change (no review text)."],
           ["Competitor explanation", "Counts and averages from the comparison (no competitor names)."],
           ["Visibility grid reading", "Your business name, category, city, services and search phrases, and counts from the scan, your profile audit and the comparison (no competitor names, no coordinates)."],
-          ["Citation Audit", "The business name, address and city you enter, the link of a listing you confirmed, and the directory to look in. Claude searches the web for them."],
+          ["Citation Audit", "When you start a search: your business name and address (which may come from your connected Google Business Profile, and which you can review and edit first), your city, the link of a listing you confirmed, and the directory to look in. Claude uses them to search the web. Your phone number and website are not sent."],
           ["Monthly report summary", "The report's figures and statements."],
           ["Growth recommendations and action drafts", "Your business details and summary figures from your checks."],
           ["AI visibility estimates", "Your business name, category, city, other names and the questions being estimated."],
@@ -118,7 +121,7 @@ export default function Privacy() {
         <Table label="Service providers" head={["Provider", "What it does", "Data involved"]} rows={[
           ["Supabase", "Database and sign-in (accounts, sessions, sign-up and password emails).", "Everything stored by the service."],
           ["Vercel", "Hosting: runs the website and server code, scheduled background jobs.", "All data passes through its servers while being processed; request logs."],
-          ["Anthropic", "Claude AI drafts and explanations (section 5).", "The text listed in section 5."],
+          ["Anthropic", "Claude AI drafts and explanations, and Citation Audit searches (section 5).", "The text listed in section 5."],
           ["Google", "Google sign-in, Business Profile APIs, Places API.", "Your Google authorisation, what you publish, the searches the visibility grid and finder make."],
           ["Resend", "Delivers app emails (security notices, reports, alerts, contact form), when email is enabled.", "Your email address and the email's content (a report email includes the report PDF)."],
         ]} />
