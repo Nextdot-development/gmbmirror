@@ -76,3 +76,16 @@ test("signed-in pages: the name in the sidebar and titles, support email in Sett
   expect(pdf).toContain(`(Made with GMBmirror. Questions: ${EMAIL})`);
   expect(pdf).not.toMatch(/Growth Engine/i);
 });
+
+test("icons: every address an icon is asked for at gives the current one", async ({ page, request }) => {
+  const ico = await request.get("/favicon.ico");
+  expect(ico.status()).toBe(200);
+  expect(ico.headers()["content-type"]).toContain("image/");
+  const icon = await (await request.get("/icon.png")).body();
+  // The first icon's address leads to the current icon.
+  expect((await (await request.get("/icon.svg")).body()).equals(icon)).toBe(true);
+  expect((await (await request.get("/brand/icon-512.png")).body()).equals(icon)).toBe(true);
+  await page.goto("/");
+  await expect(page.locator('link[rel="icon"][href^="/favicon.ico"]')).toHaveCount(1);
+  await expect(page.locator('link[rel="icon"][href^="/icon.png"]')).toHaveCount(1);
+});
