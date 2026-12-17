@@ -8,7 +8,7 @@ import { db, type Scope } from "./store";
 /**
  * Tracked review links: a random code, the business it belongs to, and when it was made, opened in WhatsApp and first
  * clicked. Nothing about the customer is known here; only the receptionist's browser knows who got which code.
- * Supabase mode: the table of 20261218000000_review_requests.sql. Demo mode: the per-location key "review_requests".
+ * Supabase mode: the table of 20261217094300_review_requests.sql. Demo mode: the per-location key "review_requests".
  * The database connection bypasses Row Level Security, so every statement names the user and the location, except the
  * public click, which knows only the code.
  */
@@ -26,7 +26,7 @@ async function ifReady<T>(fn: () => Promise<T>, fallback: T): Promise<T> {
     return await fn();
   } catch (e) {
     if ((e as { code?: string }).code !== "42P01") throw e;
-    console.warn("[review-links] public.review_requests does not exist yet: apply 20261218000000_review_requests.sql.");
+    console.warn("[review-links] public.review_requests does not exist yet: apply 20261217094300_review_requests.sql.");
     return fallback;
   }
 }

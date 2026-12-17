@@ -114,7 +114,7 @@ test("a damaged list, or storage that is switched off, never breaks the page", (
 
 test("privacy: the server's part of Review Requests has nowhere to put a name, a number or a hash", () => {
   const read = (f: string) => readFileSync(path.join(ROOT, f), "utf8");
-  const sql = read("supabase/migrations/20261218000000_review_requests.sql").replace(/--.*$/gm, "");
+  const sql = read("supabase/migrations/20261217094300_review_requests.sql").replace(/--.*$/gm, "");
   const columns = [...sql.match(/create table[^(]*\(([\s\S]*?)\n\);/)![1].matchAll(/^ {2}(\w+) +(?:text|uuid|timestamptz)/gm)].map((m) => m[1]);
   assert.deepEqual(columns, ["code", "user_id", "location_id", "created_at", "opened_at", "clicked_at"]);
   // What the browser may call, and with what: the location and codes only.

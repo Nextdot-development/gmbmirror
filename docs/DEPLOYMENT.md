@@ -221,7 +221,7 @@ Retried jobs never send twice (Resend idempotency keys: welcome, report, job fai
    - `supabase/migrations/20261216000000_rank_tracking_foundations.sql` adds `tracked_keywords`, `visibility_scans` and two
      job kinds. Apply it **before** deploying the code that uses it. Until then scans work, but without protection
      against two at once (same phrase, or two that together pass the daily allowance).
-   - `supabase/migrations/20261218000000_review_requests.sql` adds `review_requests`. Apply it **before** deploying Review
+   - `supabase/migrations/20261217094300_review_requests.sql` adds `review_requests`. Apply it **before** deploying Review
      Requests. Until then the page works, but with the direct Google link and no click tracking.
    Then `npm run db:setup -- --check`.
 5. Check: `/contact` shows the form; send yourself a report from Reports; Settings shows it as Accepted.

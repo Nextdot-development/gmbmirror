@@ -8,7 +8,7 @@ import { authUser, startPostgres, useSupabaseMode, type TestDb } from "./harness
 // users and locations, the 90 day limit, and running before the migration is applied.
 let t: TestDb;
 let db: typeof import("@/lib/store").db, links: typeof import("@/lib/review-links"), route: typeof import("@/app/r/[code]/route");
-const DIR = path.join(import.meta.dirname, "../../supabase/migrations"), FILE = "20261218000000_review_requests.sql", SQL = readFileSync(path.join(DIR, FILE), "utf8");
+const DIR = path.join(import.meta.dirname, "../../supabase/migrations"), FILE = "20261217094300_review_requests.sql", SQL = readFileSync(path.join(DIR, FILE), "utf8");
 before(async () => {
   t = await startPostgres();
   useSupabaseMode(t.url);
@@ -125,11 +125,30 @@ test("90 days: an older link stops working and is deleted; deleting a location o
   assert.equal(await row(kept), undefined);
 });
 
-test("the daily clean-up deletes old links", async () => {
-  const userId = await owner("daily"), code = (await links.createLink({ userId, loc: "main" }))!;
-  await age(code, 91);
-  await (await import("@/lib/job-handlers")).runJobs({ userIds: [userId] });
-  assert.equal(await row(code), undefined);
+test("the scheduled job route deletes links older than 90 days, once a day, and nothing newer", async () => {
+  // What Vercel Cron does (vercel.json): GET /api/jobs/run with the secret.
+  const cron = JSON.parse(readFileSync(path.join(import.meta.dirname, "../../vercel.json"), "utf8")).crons;
+  assert.deepEqual(cron, [{ path: "/api/jobs/run", schedule: "* * * * *" }]);
+  process.env.CRON_SECRET = "db-test-cron-secret-0123456789";
+  const { GET } = await import("@/app/api/jobs/run/route"), { NextRequest } = await import("next/server");
+  const call = (secret: string) => GET(new NextRequest("https://x.test/api/jobs/run", { headers: { authorization: `Bearer ${secret}` } }));
+  const s = { userId: await owner("daily"), loc: "main" };
+  const old = (await links.createLink(s))!, kept = (await links.createLink(s))!, later = (await links.createLink(s))!;
+  await age(old, 91); await age(kept, 89);
+  const left = async () => Promise.all([old, kept, later].map(async (c) => Boolean(await row(c))));
+
+  assert.equal((await call("wrong")).status, 401);
+  assert.deepEqual(await left(), [true, true, true], "a refused call deletes nothing");
+  assert.equal((await call(process.env.CRON_SECRET)).status, 200);
+  assert.deepEqual(await left(), [false, true, true]);
+
+  // The next minute's call does not repeat it; a day later it runs again.
+  await age(later, 91);
+  assert.equal((await call(process.env.CRON_SECRET)).status, 200);
+  assert.deepEqual(await left(), [false, true, true]);
+  await t.admin.query("update public.rate_limits set reset_at = now() - interval '1 second' where key = 'daily:review-links'");
+  assert.equal((await call(process.env.CRON_SECRET)).status, 200);
+  assert.deepEqual(await left(), [false, true, false]);
 });
 
 test("before the migration is applied: no code, no counts, no error, and other pages keep working", async () => {
