@@ -14,6 +14,7 @@ const SECTIONS = [
   { id: "who", title: "Who we are" },
   { id: "collect", title: "What we collect" },
   { id: "google", title: "Google user data" },
+  { id: "review-requests", title: "Review Requests and your customers' details" },
   { id: "use", title: "How we use information" },
   { id: "ai", title: "AI processing (Anthropic Claude)" },
   { id: "sharing", title: "Service providers and sharing" },
@@ -47,10 +48,11 @@ export default function Privacy() {
           ["Business details", "Business name, website, city, category, phone, services, other names, search phrases to track, language, review request message, automation settings.", "You (and, if you choose, filled in from your Google Business Profile)"],
           ["Google data", "Only if you connect Google. See section 3 for every category.", "Google, with your permission"],
           ["Your content", "Reply drafts and their history, posts (text, button, event or offer details, photo links, schedules), notes, checklist progress, reports, ChatGPT guide notes.", "You, or AI drafts you request"],
-          ["Activity records", "Automation log (what automation did and why), background job history, monthly count of AI requests per feature, log of emails sent to you, review-request share counts (WhatsApp shares started, QR downloads, copies).", "Created by the service"],
+          ["Activity records", "Automation log (what automation did and why), background job history, monthly count of AI requests per feature, log of emails sent to you, review-request share counts (WhatsApp chats opened, QR downloads, copies).", "Created by the service"],
           ["Public listing data", "Results from Google Maps Platform (Places API) for the business finder, the public listing audit, competitor comparisons and the local visibility grid: names, ratings, review counts, categories and positions of businesses in search results.", "Google Places API"],
           ["Citation Audit", "For each directory: listing links (URLs) found by the search or added by you, comparison results (whether the name, address, phone number and website match your details), your answers when you verify a listing, and the date and time of checks and answers. We also store a short code that shows whether your business details have changed since the last check.", "Created by the service from web search results and your answers"],
-          ["Technical data", "Your IP address, used briefly for rate limits and to protect logins; request records kept by our hosting provider.", "Your browser"],
+          ["Review Requests", "For each tracked review link: a random code, the business it belongs to, and when it was created, opened in WhatsApp and first clicked. Your customer's name, phone number and message are not sent to us or stored by us (see section 3A).", "Created by the service"],
+          ["Technical data", "Your IP address, used briefly for rate limits and to protect logins; request records kept by our hosting provider. This includes the IP address and browser of anyone who opens a tracked review link.", "Your browser, or the browser of the person opening the link"],
           ["Messages to us", "Name, email address and message when you use the contact form or email us.", "You"],
         ]} />
         <p>We use only strictly necessary cookies (sign-in, login protection and the Google connection step). There are no analytics, advertising or tracking cookies. See the <Link href="/cookies">cookie policy</Link>.</p>
@@ -88,10 +90,24 @@ export default function Privacy() {
         <p><strong>Deleting Google-derived data.</strong> Your reply history, review counts and profile score history, and business details you chose to fill in from Google, remain after disconnecting so your records stay complete. Delete them with <strong>Delete my business data</strong> or <strong>Delete my account</strong> in Settings, or ask us at {mail}. See <Link href="/data-deletion">data deletion</Link>. Replies and posts already published stay on Google; remove them on Google if you wish.</p>
       </Sec>
 
+      <Sec id="review-requests" title="3A. Review Requests and your customers' details">
+        <p>Review Requests helps a business ask its own customers for a Google review from its own WhatsApp.</p>
+        <Bullets items={[
+          <><strong>Kept in the business&apos;s browser.</strong> The names and WhatsApp numbers typed into Review Requests are kept only in the storage of that browser (localStorage), so staff can see today&apos;s list. They are not sent to our servers or our database. The list is deleted on log out, or the next time {BRAND.name} is opened in that browser on a later day. Until then, anyone who can use that browser may be able to read it.</>,
+          <><strong>WhatsApp links.</strong> &quot;Open WhatsApp&quot; opens a WhatsApp Click-to-Chat address (wa.me) that contains the customer&apos;s phone number and the prepared message, including their name. WhatsApp receives that address directly from the browser, and it may stay in the browser&apos;s history. WhatsApp handles it under its own terms and privacy policy. The business sends the message itself; {BRAND.name} does not send it and cannot see whether it was sent or delivered.</>,
+          <><strong>Tracked links.</strong> The message may contain a link such as gmbmirror.com/r/ followed by a random code. When it is opened, we save the time of the first click and send the visitor on to the business&apos;s Google review page. We do not know who the visitor is and set no cookie. The code holds no name or number; only the business&apos;s browser knows which customer it was made for.</>,
+          <><strong>Request logs.</strong> As with any web address, our hosting provider&apos;s request logs may contain the IP address, browser type and time of whoever opens a tracked link, and the link itself. We do not add these to our database.</>,
+          <><strong>The business is responsible for its customers&apos; details.</strong> It must have each customer&apos;s agreement before messaging them and must respect anyone who asks not to be contacted.</>,
+          <><strong>Saved message.</strong> The message template is stored with the business details. It should never contain a customer&apos;s details.</>,
+        ]} />
+        <p>If a business sent you a message and you do not want more, reply to that business. We hold no name or number with which to find or contact you.</p>
+      </Sec>
+
       <Sec id="use" title="4. How we use information">
         <Bullets items={[
           "To provide the service: your dashboard, reviews, replies, posts, schedules, reports, visibility grid, visibility estimates and recommendations.",
           "To run a Citation Audit when you ask for one: find your business's listings on other directories, compare their name, address, phone number and website with your details, and show you the result.",
+          "To run Review Requests: create review links, send visitors to the right Google page, and show the business how many requests were opened and links clicked.",
           "To run what you scheduled or turned on, in the background (scheduled posts, review automation, profile refreshes, monthly reports).",
           "To send the emails described in section 6 (sign-up confirmation, password reset, security notices, and the notifications you choose).",
           "To keep the service secure: rate limits, login protection, preventing abuse.",
@@ -125,6 +141,7 @@ export default function Privacy() {
           ["Google", "Google sign-in, Business Profile APIs, Places API.", "Your Google authorisation, what you publish, the searches the visibility grid and finder make."],
           ["Resend", "Delivers app emails (security notices, reports, alerts, contact form), when email is enabled.", "Your email address and the email's content (a report email includes the report PDF)."],
         ]} />
+        <p>WhatsApp is not one of our service providers: {BRAND.name} sends it nothing. When a business presses &quot;Open WhatsApp&quot;, its browser opens WhatsApp directly (section 3A).</p>
         <p>If {BRAND.name} or its assets are ever transferred to another operator, your information would move only under this policy or with your consent where the law requires it, and you would be told first.</p>
       </Sec>
 
@@ -138,6 +155,7 @@ export default function Privacy() {
           ["Google tokens, chosen location, profile copy, performance data", "While Google is connected. Deleted when you disconnect or delete your data or account."],
           ["Monthly reports", "The last 24 months per location."],
           ["Histories", "Reply history: last 20 changes per review. Automation log: last 200 entries. Job log: last 30 entries per job. Listing scans: last 30 per location; map coordinates that come from Google are deleted from them within 30 days. Other businesses seen in a scan are saved as Google place IDs only, without names, counts or positions. Record of each scan (phrase, time, outcome): 90 days. Finished background jobs: about 90 days, failed ones about 180 days; the latest of each kind is kept. Email log: last 50 emails."],
+          ["Review Requests", "Tracked links (code and times): 90 days, then deleted within about a day, after which the link stops working. Monthly share counts: the last 12 months. Names and numbers: never held by us; in the business's browser as described in section 3A."],
           ["Rate-limit records (may include your IP or email)", "Deleted within a day after their time window ends."],
           ["Backups and provider logs", "For the periods set by Supabase (backups) and Vercel and Resend (logs) for the plans we use; deleted data disappears from them when they expire."],
         ]} />

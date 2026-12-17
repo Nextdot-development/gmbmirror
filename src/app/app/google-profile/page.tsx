@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import QRCode from "qrcode";
+import Link from "next/link";
 import { requireBusiness } from "@/lib/ctx";
 import { db } from "@/lib/store";
 import { env } from "@/lib/env";
@@ -13,24 +13,7 @@ import { toggleAuditAction } from "@/app/actions";
 import { fmtDate, fmtDateTime, Source, TrendBars } from "@/components/bits";
 import { BusinessProfileOverview, InsightsPanel } from "@/components/BusinessProfile";
 import { CheckCircle, Circle } from "@phosphor-icons/react/dist/ssr";
-import { ReviewShare } from "@/components/ReviewShare";
 import { ProfileAudit } from "@/components/Places";
-import type { Business } from "@/lib/types";
-
-/** Short, neutral review request. The same message goes to every customer, whatever their experience. */
-function reviewMessage(b: Business, link: string): { message: string; caption: string } {
-  const caption = b.language === "hi" ? "Google पर अपना अनुभव साझा करने के लिए स्कैन करें" : b.language === "hinglish" ? "Google par review dene ke liye scan karein" : "Scan to share your experience on Google";
-  // The owner's own message (Settings), with the placeholders filled in.
-  if (b.reviewMessage) return { message: b.reviewMessage.replaceAll("{name}", b.name).replaceAll("{link}", link), caption };
-  switch (b.language) {
-    case "hi":
-      return { message: `${b.name} आने के लिए धन्यवाद। अगर आपके पास एक मिनट हो, तो कृपया Google पर अपना अनुभव साझा करें: ${link}`, caption };
-    case "hinglish":
-      return { message: `${b.name} aane ke liye dhanyavaad. Agar aapke paas ek minute ho, toh please Google par apna experience share karein: ${link}`, caption };
-    default:
-      return { message: `Thank you for visiting ${b.name}. If you have a minute, please share your experience on Google: ${link}`, caption };
-  }
-}
 
 export const metadata: Metadata = { title: "Google profile" };
 
@@ -51,9 +34,8 @@ const STATUS: Record<ChecklistStatus, { t: string; c: string }> = {
 
 export default async function GooglePage({ searchParams }: { searchParams: Promise<ConnectParams> }) {
   const sp = await searchParams;
-  const { scope, business: initial } = await requireBusiness(["google", "places", "share_events", "gbp_scores"]);
+  const { scope, business: initial } = await requireBusiness(["google", "places", "gbp_scores"]);
   // Reads that no Google step below can change start now and run alongside them.
-  const sharesP = db.getLocal<Record<string, Record<string, number>>>(scope, "share_events", {});
   const placesP = db.getPlaces(scope);
   let google = await db.getGoogle(scope);
   const before = gbpStatus(google);
@@ -71,16 +53,8 @@ export default async function GooglePage({ searchParams }: { searchParams: Promi
   const status = gbpStatus(google);
   // A sync above may have filled details or changed the listing: show the business as stored now.
   const b = isLive ? ((await db.getBusiness(scope)) ?? initial) : initial;
-  const reviewLink = b.placeId ? `https://search.google.com/local/writereview?placeid=${encodeURIComponent(b.placeId)}` : null;
-  // The profile score history is read after the sync above, which may have added to it. A larger QR copy is for
-  // printing; the browser adds the business name and saves it as a PNG.
-  const [qr, printQr, gbpScores, shares, allPlaces] = await Promise.all([
-    reviewLink ? QRCode.toDataURL(reviewLink, { margin: 2, width: 192 }) : null,
-    reviewLink ? QRCode.toDataURL(reviewLink, { margin: 1, width: 800 }) : null,
-    db.getLocal<{ at: string; score: number; location: string }[]>(scope, "gbp_scores", []),
-    sharesP, placesP,
-  ]);
-  const share = reviewLink ? reviewMessage(b, reviewLink) : null;
+  // The profile score history is read after the sync above, which may have added to it.
+  const [gbpScores, allPlaces] = await Promise.all([db.getLocal<{ at: string; score: number; location: string }[]>(scope, "gbp_scores", []), placesP]);
   const placesOn = env.placesConfigured();
   // History shown here is only what was measured for the current listing; other listings' history is kept.
   const places = historyFor(allPlaces, b.placeId, categoryQuery(b));
@@ -177,32 +151,9 @@ export default async function GooglePage({ searchParams }: { searchParams: Promi
 
       <section className="card" aria-labelledby="rl">
         <h2 id="rl" className="heading-6">Review link and QR code</h2>
-        {reviewLink && qr ? (
-          <div className="mt-4 flex flex-col gap-4 sm:flex-row sm:items-start">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={qr} alt="QR code that opens your Google review page" width={192} height={192} className="rounded-xl border border-line" />
-            <div className="min-w-0">
-              <p className="body-6 break-all text-muted">{reviewLink}</p>
-              <p className="hint mt-3">Everyone who scans goes to the same Google review page. We do not filter by rating, and Google does not allow it.</p>
-              {printQr && share ? <ReviewShare message={share.message} caption={share.caption} businessName={b.name} printQr={printQr} link={reviewLink} /> : null}
-              <ShareCounts counts={shares[new Date().toISOString().slice(0, 7)]} />
-            </div>
-          </div>
-        ) : (
-          <p className="body-6 mt-2 text-muted">Add your Google Place ID in Settings to generate your review link and QR code.</p>
-        )}
+        <p className="body-6 mb-4 mt-1 text-muted">Your review link, QR code and WhatsApp requests now have their own page.</p>
+        <Link href="/app/review-requests" className="btn btn-secondary btn-sm">Open Review Requests</Link>
       </section>
     </div>
-  );
-}
-
-/** What was done with the review link this month, counted in this app only. */
-function ShareCounts({ counts }: { counts?: Record<string, number> }) {
-  const c = counts ?? {};
-  return (
-    <p className="caption-2 mt-3 text-muted" data-testid="share-counts">
-      This month: {c.whatsapp_opened ?? 0} WhatsApp shares started, {c.qr_downloaded ?? 0} QR downloads, {c.link_copied ?? 0} link copies, {c.message_copied ?? 0} message copies.
-      These count actions in this app; whether a customer then wrote a review is not known.
-    </p>
   );
 }

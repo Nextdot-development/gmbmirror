@@ -23,7 +23,7 @@ export type Business = {
   services?: string[];
   /** Search phrases to track in the rank grid (up to 5). */
   keywords?: string[];
-  /** The review request message, with {name} and {link} placeholders. Missing: the standard message. */
+  /** The review request message, with {customer}, {name} (the business) and {link} placeholders. Missing: the standard message. */
   reviewMessage?: string;
   /** Automatic actions for this location. Missing: manual, nothing automatic. */
   automation?: AutomationSettings;
@@ -143,6 +143,8 @@ export type GbpProfileSnapshot = {
   verified?: boolean;
   placeId?: string;
   mapsUri?: string;
+  /** Google's own link for writing a review of this profile. */
+  reviewUri?: string;
   /** The map position of the profile. Google returns it only for some profiles (mostly where the pin was set by hand). */
   latlng?: LatLng;
   /** True: the profile shows no public address (a service-area business). Missing on snapshots read before this existed. */

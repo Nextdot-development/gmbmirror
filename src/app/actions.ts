@@ -39,6 +39,8 @@ import { conclusive, GRID_SIZE, parsePoint, previousOf } from "@/lib/grid";
 import { scanFacts } from "@/lib/grid-insight";
 import { runCitationAudit } from "@/lib/citation-audit";
 import { afterAnswer, DIRECTORIES, directoriesFor, isDirectory, isOwnerCheck, pastedUrl, phonesIn, type Answer, type Seen } from "@/lib/citations";
+import { CODE, messageProblem, standardMessage } from "@/lib/review-requests";
+import { createLink, linkCounts, markOpened, type LinkCounts } from "@/lib/review-links";
 import { labelMatches, type DiscoveryMatch } from "@/lib/discovery";
 
 export type FormState = {
@@ -257,8 +259,7 @@ const aiPrefsSchema = z.object({
   customQuestions: lines(3, 200, "questions"),
   services: lines(10, 60, "services"),
   keywords: lines(5, 80, "search phrases"),
-  reviewMessage: z.string().trim().max(500, "Keep the message under 500 characters.").optional()
-    .refine((v) => !v || v.includes("{link}"), "Include {link} where the review link goes."),
+  reviewMessage: z.string().trim().max(500, "Keep the message under 500 characters.").optional(),
 });
 
 const categoriesFor = (t: Business["type"]) => CATEGORIES.filter((c) => c.type === t).map((c) => c.label);
@@ -326,6 +327,8 @@ export async function saveAiPreferencesAction(_: FormState, fd: FormData): Promi
   const b = await db.getBusiness(scope);
   if (!b) return { error: "Add your business details first." };
   const d = parsed.data;
+  const problem = d.reviewMessage && messageProblem(d.reviewMessage, b);
+  if (problem) return { fieldErrors: { reviewMessage: problem }, values: vals(fd) };
   // Only the fields this form sent change.
   await db.saveBusiness(scope, { ...b, language: d.language, aliases: d.aliases, customQuestions: d.customQuestions,
     ...(fd.has("services") ? { services: d.services } : {}), ...(fd.has("keywords") ? { keywords: d.keywords } : {}),
@@ -563,12 +566,61 @@ export async function recordShareEventAction(kind: ShareEvent): Promise<void> {
   const { user, scope } = await requireScope();
   if (!SHARE_EVENTS.includes(kind)) return;
   if (!(await takeShared(`share:${user.id}`, { limit: 200, windowMs: 60 * 60_000 })).ok) return;
+  await countShare(scope, kind, 1);
+}
+
+async function countShare(scope: Scope, kind: ShareEvent, n: number) {
   const m = new Date().toISOString().slice(0, 7);
   // One atomic step, so two share actions at the same moment are both counted.
   await db.updateLocal<Record<string, Partial<Record<ShareEvent, number>>>>(scope, "share_events", {}, (all) => {
-    const next = { ...all, [m]: { ...(all[m] ?? {}), [kind]: (all[m]?.[kind] ?? 0) + 1 } };
+    const next = { ...all, [m]: { ...(all[m] ?? {}), [kind]: (all[m]?.[kind] ?? 0) + n } };
     return Object.fromEntries(Object.entries(next).sort(([x], [y]) => y.localeCompare(x)).slice(0, 12));
   });
+}
+
+/* ---------------- Review Requests ---------------- */
+
+// These actions take a location and random codes, nothing else. The customer's name, number and message stay in the
+// browser (components/ReviewRequests.tsx); never add them here.
+
+/** The caller's own location, which may no longer be the active one (another tab switched). Null: not theirs. */
+async function ownLocation(loc: unknown): Promise<Scope | null> {
+  const { user } = await requireScope();
+  const { ids } = await db.getLocations(user.id);
+  return typeof loc === "string" && ids.includes(loc) ? { userId: user.id, loc } : null;
+}
+
+/** A random code for the next request's link. Null: no tracking this time, and the direct Google link is used. */
+export async function newReviewCodeAction(loc: string): Promise<string | null> {
+  const scope = await ownLocation(loc);
+  if (!scope || !(await takeShared(`review-codes:${scope.userId}`, { limit: 300, windowMs: 60 * 60_000 })).ok) return null;
+  return createLink(scope);
+}
+
+/** Codes whose WhatsApp chat was opened in this browser: marks them, and says which links were clicked since. */
+export async function syncReviewCodesAction(loc: string, codes: string[]): Promise<{ clicked: string[]; counts: LinkCounts | null } | null> {
+  const scope = await ownLocation(loc);
+  const list = z.array(z.string().regex(CODE)).max(500).safeParse(codes);
+  if (!scope || !list.success || !(await takeShared(`review-sync:${scope.userId}`, { limit: 1000, windowMs: 60 * 60_000 })).ok) return null;
+  const { opened, clicked } = await markOpened(scope, list.data);
+  if (opened) await countShare(scope, "whatsapp_opened", opened);
+  return { clicked, counts: await linkCounts(scope) };
+}
+
+/** The message used for every request of this location. Empty, or the same as the standard one: the standard message. */
+export async function saveReviewMessageAction(_: FormState, fd: FormData): Promise<FormState> {
+  const { scope } = await requireScope();
+  const moved = otherLocation(scope, fd);
+  if (moved) return { error: moved };
+  const b = await db.getBusiness(scope);
+  if (!b) return { error: "Add your business details first." };
+  const text = fd.has("standard") ? "" : String(fd.get("reviewMessage") ?? "").replace(/\r\n/g, "\n").trim();
+  if (text.length > 500) return { error: "Keep the message under 500 characters.", values: { reviewMessage: text.slice(0, 2000) } };
+  const problem = text && messageProblem(text, b);
+  if (problem) return { error: problem, values: { reviewMessage: text } };
+  await db.saveBusiness(scope, { ...b, reviewMessage: text && text !== standardMessage(b) ? text : undefined });
+  revalidatePath("/app", "layout");
+  return { ok: fd.has("standard") ? "The standard message is used again." : "Message saved." };
 }
 
 /* ---------------- Locations ---------------- */

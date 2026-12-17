@@ -148,20 +148,20 @@ test.describe("public listing fallback", () => {
     // Settings shows the saved listing, fetched fresh from Google (here the Places stand-in), instead of a raw ID box.
     await page.goto("/app/settings");
     await expect(page.getByLabel("Your Google listing")).toContainText("Test listing");
-    await page.goto("/app/google-profile");
-    const href = await page.locator('a[href^="https://wa.me/"]').getAttribute("href");
-    expect(decodeURIComponent(href!)).toContain("https://search.google.com/local/writereview?placeid=ChIJmarqE63mDDkRd228dtR6wDs");
+    await page.goto("/app/review-requests");
+    await expect(page.locator("p", { hasText: /^Message:/ })).toContainText("https://search.google.com/local/writereview?placeid=ChIJmarqE63mDDkRd228dtR6wDs");
   });
 
-  test("leaving it empty is fine: the Google page asks for it instead of showing a broken link", async ({ page, account }) => {
+  test("leaving it empty is fine: the Review Requests page asks for it instead of showing a broken link", async ({ page, account }) => {
     await page.goto("/app/onboarding");
     await fillBasics(page);
     await continueToConnect(page);
     await page.getByRole("link", { name: "Skip for now" }).click();
     await page.waitForURL(/\/app$/);
-    await page.goto("/app/google-profile");
-    await expect(page.locator("main")).toContainText("Add your Google Place ID in Settings to generate your review link and QR code.");
-    await expect(page.locator('a[href^="https://wa.me/"]')).toHaveCount(0);
+    await page.goto("/app/review-requests");
+    await expect(page.locator("main")).toContainText("Choose your Google listing first");
+    await expect(page.getByRole("link", { name: "Find my listing" })).toHaveAttribute("href", "/app/settings#listing");
+    await expect(page.getByRole("button", { name: "Open WhatsApp" })).toHaveCount(0);
   });
 
   test("something that is not a Place ID is refused, and nothing is saved", async ({ page, account }) => {

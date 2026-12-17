@@ -5,7 +5,7 @@
 
 \echo '== 1. Tables exist and Row Level Security is on'
 select t.name as table_name, c.oid is not null as exists, coalesce(c.relrowsecurity, false) as rls_on
-from (values ('accounts'), ('locations'), ('location_records'), ('google_connections'), ('user_records'), ('jobs'), ('rate_limits'), ('migration_runs'), ('tracked_keywords'), ('visibility_scans')) t(name)
+from (values ('accounts'), ('locations'), ('location_records'), ('google_connections'), ('user_records'), ('jobs'), ('rate_limits'), ('migration_runs'), ('tracked_keywords'), ('visibility_scans'), ('review_requests')) t(name)
 left join pg_class c on c.relname = t.name and c.relnamespace = 'public'::regnamespace and c.relkind = 'r'
 order by 1;
 
@@ -15,12 +15,12 @@ from pg_constraint where contype = 'f' and connamespace = 'public'::regnamespace
 
 \echo '== 3. Indexes'
 select tablename, indexname from pg_indexes where schemaname = 'public'
-  and tablename in ('accounts', 'locations', 'location_records', 'google_connections', 'user_records', 'jobs', 'rate_limits', 'migration_runs', 'tracked_keywords', 'visibility_scans') order by 1, 2;
+  and tablename in ('accounts', 'locations', 'location_records', 'google_connections', 'user_records', 'jobs', 'rate_limits', 'migration_runs', 'tracked_keywords', 'visibility_scans', 'review_requests') order by 1, 2;
 
-\echo '== 4. Policies (read-only own rows; none on google_connections, jobs, rate_limits, migration_runs)'
+\echo '== 4. Policies (read-only own rows; none on google_connections, jobs, rate_limits, migration_runs, review_requests)'
 select tablename, policyname, cmd, roles::text, qual from pg_policies where schemaname = 'public' order by 1, 2;
 select t as table_without_policies, not exists (select 1 from pg_policies where schemaname = 'public' and tablename = t) as ok
-from unnest(array['google_connections', 'jobs', 'rate_limits', 'migration_runs']) t;
+from unnest(array['google_connections', 'jobs', 'rate_limits', 'migration_runs', 'review_requests']) t;
 
 \echo '== 5. Functions are not callable with the public keys'
 select p.proname, r.rolname, has_function_privilege(r.rolname, p.oid, 'execute') as can_execute,
@@ -38,7 +38,8 @@ select 'jobs', count(*) from public.jobs union all
 select 'rate_limits', count(*) from public.rate_limits union all
 select 'migration_runs', count(*) from public.migration_runs union all
 select 'tracked_keywords', count(*) from public.tracked_keywords union all
-select 'visibility_scans', count(*) from public.visibility_scans;
+select 'visibility_scans', count(*) from public.visibility_scans union all
+select 'review_requests', count(*) from public.review_requests;
 
 \echo '== 7. Behaviour with the browser roles (temporary users, rolled back)'
 begin;
@@ -60,6 +61,8 @@ select 'user A sees only own keywords' as check_name, array_agg(phrase) = array[
 select 'user A sees only own scan runs' as check_name, array_agg(phrase) = array['A'] as ok from public.visibility_scans;
 select 'browser roles cannot write keywords or scan runs' as check_name, not bool_or(has_table_privilege(r, t, p)) as ok
 from unnest(array['anon', 'authenticated']) r, unnest(array['public.tracked_keywords', 'public.visibility_scans']) t, unnest(array['insert', 'update', 'delete', 'truncate']) p;
+select 'browser roles cannot touch review links' as check_name, not bool_or(has_table_privilege(r, 'public.review_requests', p)) as ok
+from unnest(array['anon', 'authenticated']) r, unnest(array['select', 'insert', 'update', 'delete', 'truncate']) p;
 select 'user A cannot read Google tokens' as check_name, count(*) = 0 as ok from public.google_connections;
 select 'user A cannot read jobs or rate limits' as check_name, (select count(*) from public.jobs) + (select count(*) from public.rate_limits) = 0 as ok;
 savepoint w;

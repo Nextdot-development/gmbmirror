@@ -11,6 +11,7 @@ import { clearShared, LIMITS, pruneLimits, takeShared } from "./ratelimit";
 import { buildMonthlyReport, previousMonth } from "./reports";
 import { cleanStoredHistory } from "./places-history";
 import { pruneScanRuns } from "./rank-store";
+import { pruneLinks } from "./review-links";
 import { notifyJobFailed, notifyPostPublished, notifyReport } from "./notify";
 import type { AutomationLogEntry, Job, PostDraft, ReplyDraft } from "./types";
 
@@ -212,6 +213,7 @@ export async function runJobs(opts: { userIds?: string[]; at?: Date; budgetMs?: 
   // Google-derived grid coordinates are deleted before its 30 day limit.
   await daily("stored-history", () => cleanStoredHistory(users, opts.at?.getTime()));
   await daily("scan-runs", () => pruneScanRuns(users, opts.at));
+  await daily("review-links", () => pruneLinks(users, opts.at));
   await daily("finished-jobs", () => pruneJobs(opts.at));
   for (const u of users) await planRecurring(u, opts.at);
   return runDueJobs(HANDLERS, { userIds: users, at: opts.at, budgetMs: opts.budgetMs, onFailed: notifyJobFailed });

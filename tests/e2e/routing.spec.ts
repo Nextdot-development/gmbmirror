@@ -9,6 +9,7 @@ const PAGES = [
   { label: "Local visibility", path: "/app/local-visibility", h1: "Local visibility" },
   { label: "Citation Audit", path: "/app/citation-audit", h1: "Citation Audit" },
   { label: "Reviews", path: "/app/reviews", h1: "Reviews" },
+  { label: "Review Requests", path: "/app/review-requests", h1: "Review Requests" },
   { label: "Posts", path: "/app/posts", h1: "Posts" },
   { label: "AI visibility", path: "/app/ai-visibility", h1: "AI visibility" },
   { label: "ChatGPT guide", path: "/app/chatgpt-guide", h1: "ChatGPT Business Hub guide" },

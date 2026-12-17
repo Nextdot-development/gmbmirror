@@ -23,7 +23,7 @@ const VERIFY = path.join(root, "supabase/verify/verify_schema.sql");
 const ENV_LOCAL = path.join(root, ".env.local");
 // The tables of the first migration, which has no "-- check:" line of its own, and then every table.
 const CORE = ["accounts", "locations", "location_records", "google_connections", "user_records", "jobs", "rate_limits", "migration_runs"];
-const TABLES = [...CORE, "tracked_keywords", "visibility_scans"];
+const TABLES = [...CORE, "tracked_keywords", "visibility_scans", "review_requests"];
 const args = new Set(process.argv.slice(2));
 const checkOnly = args.has("--check");
 const migrateOnly = args.has("--migrate");

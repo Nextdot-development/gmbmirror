@@ -130,8 +130,8 @@ export type Scope = { userId: string; loc: string };
 export const MAIN_LOCATION = "main";
 const keyFor = (s: Scope, key: string) => (s.loc === MAIN_LOCATION ? key : `loc:${s.loc}:${key}`);
 const LOCATION_KEYS = ["business", "checks", "google", "replies", "posts", "guide", "places", "growth", "automation_log", "reports", "share_events", "review_stats", "insights_notes", "gbp_scores", "citations"];
-/** Per-location records that have their own tables in Supabase mode (rank-store.ts); in demo mode they are keys like the others. */
-const TABLE_KEYS = ["tracked_keywords", "visibility_scans"];
+/** Per-location records that have their own tables in Supabase mode (rank-store.ts, review-links.ts); in demo mode they are keys like the others. */
+const TABLE_KEYS = ["tracked_keywords", "visibility_scans", "review_requests"];
 
 /**
  * The user's locations; `active` is the one the app shows. "main" (the first location, stored under the original key

@@ -1,11 +1,11 @@
 "use client";
 import { useState } from "react";
-import { DownloadSimple, WhatsappLogo } from "@phosphor-icons/react";
+import { DownloadSimple } from "@phosphor-icons/react";
 import { recordShareEventAction } from "@/app/actions";
 
 /**
- * Share the review link on WhatsApp (wa.me) and download a print-ready QR code.
- * Everyone gets the same link; nothing here filters customers by rating.
+ * Copy the review link or message, and download a print-ready QR code. For one customer on WhatsApp, with consent, see
+ * ReviewRequests.tsx. Everyone gets the same link; nothing here filters customers by rating.
  */
 export function ReviewShare({ message, businessName, printQr, caption, link }: { message: string; businessName: string; printQr: string; caption: string; link: string }) {
   const [copied, setCopied] = useState<string>();
@@ -18,14 +18,7 @@ export function ReviewShare({ message, businessName, printQr, caption, link }: {
       setCopied("Copying is blocked in this browser. Select the text and copy it.");
     }
   }
-  const [phone, setPhone] = useState("");
   const [busy, setBusy] = useState(false);
-
-  // wa.me needs the number in international form, digits only. A 10-digit number is treated as Indian (+91).
-  const digits = phone.replace(/\D/g, "");
-  const intl = digits.length === 10 ? `91${digits}` : digits.length === 11 && digits.startsWith("0") ? `91${digits.slice(1)}` : digits;
-  const phoneOk = digits.length === 0 || intl.length >= 11;
-  const waHref = `https://wa.me/${phoneOk ? intl : ""}?text=${encodeURIComponent(message)}`;
 
   async function downloadQr() {
     setBusy(true);
@@ -80,26 +73,15 @@ export function ReviewShare({ message, businessName, printQr, caption, link }: {
 
   return (
     <div className="mt-4 flex flex-col gap-3">
-      <div className="flex flex-wrap items-end gap-3">
-        <div className="w-full max-w-[260px]">
-          <label htmlFor="wa-phone" className="label">Customer&apos;s WhatsApp number (optional)</label>
-          <input id="wa-phone" className="field" inputMode="tel" placeholder="98765 43210" value={phone} onChange={(e) => setPhone(e.target.value)}
-            aria-invalid={!phoneOk} aria-describedby="wa-hint" />
-        </div>
-        <a href={waHref} target="_blank" rel="noopener noreferrer" className="btn btn-primary btn-sm" aria-disabled={!phoneOk} onClick={() => void recordShareEventAction("whatsapp_opened")}>
-          <WhatsappLogo size={18} weight="fill" aria-hidden /> Share on WhatsApp
-        </a>
+      <div className="flex flex-wrap items-center gap-3">
         <button type="button" className="btn btn-secondary btn-sm" onClick={downloadQr} disabled={busy}>
           <DownloadSimple size={18} aria-hidden /> {busy ? "Preparing" : "Download QR"}
         </button>
         <button type="button" className="btn btn-ghost btn-sm" onClick={() => copy(link, "link_copied", "Review link copied.")}>Copy link</button>
         <button type="button" className="btn btn-ghost btn-sm" onClick={() => copy(message, "message_copied", "Message copied.")}>Copy message</button>
       </div>
-      <p id="wa-hint" className={phoneOk ? "hint" : "field-error"}>
-        {phoneOk ? "Leave the number empty to pick a contact in WhatsApp. 10-digit numbers get +91 added." : "Enter the full number, with country code if it is not an Indian number."}
-      </p>
       {copied ? <p role="status" className="caption-1 text-ok">{copied}</p> : null}
-      <p className="caption-2 rounded-xl border border-line bg-surface-2 p-3 text-muted"><span className="caption-3 text-ink">Message: </span>{message}</p>
+      <p className="caption-2 rounded-xl border border-line bg-surface-2 p-3 text-muted [overflow-wrap:anywhere]"><span className="caption-3 text-ink">Message: </span>{message}</p>
     </div>
   );
 }

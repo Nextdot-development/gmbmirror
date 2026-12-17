@@ -3,6 +3,7 @@ import Link from "next/link";
 import { BRAND } from "@/lib/brand";
 import { emailConfigured } from "@/lib/email";
 import { Logo } from "@/components/Logo";
+import { ReviewListGuard } from "@/components/ReviewListGuard";
 
 export const metadata: Metadata = { title: "Account deleted", robots: { index: false } };
 export const dynamic = "force-dynamic";
@@ -12,6 +13,7 @@ export default async function AccountDeleted({ searchParams }: { searchParams: P
   const { google } = await searchParams;
   return (
     <main id="main" className="mx-auto flex min-h-[70vh] max-w-[620px] flex-col justify-center px-6 py-16">
+      <ReviewListGuard />
       <Logo />
       <h1 className="heading-3 mt-8">Your account was deleted</h1>
       <div className="body-3 mt-4 flex flex-col gap-3 text-muted" data-testid="account-deleted">

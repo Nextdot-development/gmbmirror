@@ -31,6 +31,7 @@ Run one browser file or one viewport: `npx playwright test posts`, `npx playwrig
 | `unit/review-safety.test.ts` | Review classification (negative, rating-only, health and complaint terms in English, Hindi, Hinglish), contact data removed before Claude, reply checks, automatic-publishing rules |
 | `unit/profile-score-pdf.test.ts` | Business Profile score (points, unknown items left out, fix steps) and the built-in PDF writer |
 | `unit/citations.test.ts` | Citation Audit: links accepted, values read from quotes, matching rules, owner answers and checks, statuses and score, search switch, what is sent and saved |
+| `unit/review-requests.test.ts` | Review Requests: Indian numbers, messages per category and language, message rules, review link, the list in the browser, nothing personal in the table or server calls |
 | `unit/jobs-locations.test.ts` | Job queue (duplicate keys, cancel, priority run, back-off, attempts, waiting, crashed-run lease) and location isolation, against a temporary store |
 | `unit/client-address.test.ts` | Client address for rate limits: trusted-proxy hops, forged entries ignored, IPv6 /64 grouping, `TRUSTED_PROXY_HOPS` startup check |
 
@@ -85,7 +86,8 @@ Tests run one at a time (`workers: 1`), because the mock AI holds one answer at 
 | `posts.spec.ts` | Post editing; Draft / Approved / Posted labels; reply labels | desktop, mobile |
 | `insights.spec.ts` | ChatGPT guide insights: add, invalid edit, edit, delete, edit after another tab deleted it; unique field ids | desktop |
 | `layout.spec.ts` | Mobile navigation hint; no sideways scroll and no duplicate ids on 7 app pages | desktop, tablet, mobile |
-| `review-share.spec.ts` | WhatsApp link and phone numbers; QR PNG download | desktop, tablet, mobile |
+| `review-requests.spec.ts` | Review Requests: consent, number, WhatsApp address, list, clicks, duplicate, clearing, message rules; **customer names and numbers never reach the server** | desktop, tablet, mobile |
+| `review-share.spec.ts` | QR PNG download | desktop, tablet, mobile |
 | `language.spec.ts` | English, Hindi, Hinglish: saved, sent to reply and post prompts, WhatsApp message | desktop |
 | `visibility.spec.ts` | Aliases, custom questions, score and trend, possible match, AI fix list, quota refund | desktop |
 | `discovery.spec.ts` | Business finder: exact, branches, similar names, no results, quota, outage, selection and saving, Settings change with confirmation, unknown Place ID, server-side replace protection, phone | desktop, mobile |

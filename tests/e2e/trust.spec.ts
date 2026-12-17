@@ -55,7 +55,7 @@ test.describe("public trust pages", () => {
 
   test("the privacy policy says what Citation Audit stores, uses and sends, and has its own date", async ({ page }) => {
     await page.goto("/privacy");
-    await expect(page.getByText("Last updated 16 December 2026")).toBeVisible();
+    await expect(page.getByText("Last updated 17 December 2026")).toBeVisible();
     for (const stored of ["listing links (URLs)", "comparison results", "your answers when you verify a listing", "date and time of checks"]) await expect(page.locator("#collect")).toContainText(stored);
     await expect(page.locator("#google")).toContainText("may be filled in from your connected Google Business Profile");
     await expect(page.locator("#use")).toContainText("To run a Citation Audit when you ask for one");
@@ -65,12 +65,22 @@ test.describe("public trust pages", () => {
     await expect(page.getByText("Last updated 11 December 2026")).toBeVisible();
   });
 
+  test("the privacy and cookie policies describe Review Requests: browser storage, WhatsApp links, tracked links and logs", async ({ page }) => {
+    await page.goto("/privacy");
+    const s = page.locator("#review-requests");
+    for (const said of ["kept only in the storage of that browser", "not sent to our servers or our database", "contains the customer's phone number and the prepared message", "browser's history", "followed by a random code", "IP address"]) await expect(s).toContainText(said);
+    await expect(page.locator("#retention")).toContainText("Tracked links (code and times): 90 days");
+    await page.goto("/cookies");
+    await expect(page.locator("#storage")).toContainText("local storage");
+  });
+
   test("sitemap and robots list the public pages and keep the app private", async ({ request }) => {
     const map = await (await request.get("/sitemap.xml")).text();
     for (const p of PAGES) expect(map).toContain(`${p.path}</loc>`);
     const robots = await (await request.get("/robots.txt")).text();
     expect(robots).toContain("Disallow: /app");
     expect(robots).toContain("Disallow: /api");
+    expect(robots).toContain("Disallow: /r/");
   });
 });
 

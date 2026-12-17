@@ -55,6 +55,7 @@ File: `supabase/migrations/20261121000000_gmbmirror_core.sql` (safe to run again
 - `migration_runs (batch, source, started_at, finished_at, summary)`
 - `tracked_keywords (id, user_id + location_id → locations, phrase, phrase_key, enabled, timestamps)`; one row per phrase and location, ignoring capitals and spacing. Not written by the app yet
 - `visibility_scans (id, user_id + location_id → locations, keyword_id → tracked_keywords of the same location, phrase, place_id, trigger, status, failure_reason, points_total, points_measured, lease, timestamps)`; one running scan per location and phrase (unique index). How a scan ended, not its result: no positions, competitors or coordinates
+- `review_requests (code, user_id + location_id → locations, created_at, opened_at, clicked_at)`; one row per tracked review link, deleted after 90 days. No customer name, number, hash, message or address. Server only: no policy and no grants
 - Functions: `claim_next_job(now, lease_seconds)` (FOR UPDATE SKIP LOCKED, fresh lease token) and `take_rate_limit(key, limit, window_ms, cost)` (atomic).
 - Deleting a user in Supabase Auth deletes their account and, through foreign keys, everything they own. Removing a location deletes its rows the same way.
 
@@ -220,6 +221,8 @@ Retried jobs never send twice (Resend idempotency keys: welcome, report, job fai
    - `supabase/migrations/20261216000000_rank_tracking_foundations.sql` adds `tracked_keywords`, `visibility_scans` and two
      job kinds. Apply it **before** deploying the code that uses it. Until then scans work, but without protection
      against two at once (same phrase, or two that together pass the daily allowance).
+   - `supabase/migrations/20261218000000_review_requests.sql` adds `review_requests`. Apply it **before** deploying Review
+     Requests. Until then the page works, but with the direct Google link and no click tracking.
    Then `npm run db:setup -- --check`.
 5. Check: `/contact` shows the form; send yourself a report from Reports; Settings shows it as Accepted.
 

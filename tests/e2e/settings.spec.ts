@@ -39,8 +39,8 @@ test("a new business name and city are used on every page and in AI drafts", asy
   await page.goto("/app");
   await expect(page.locator("main h1")).toHaveText("Zentrix Skin & Hair Clinic");
   await expect(page.locator("header")).toContainText("Cuttack");
-  await page.goto("/app/google-profile");
-  await expect(page.locator("p", { hasText: /^Message:/ })).toContainText("Thank you for visiting Zentrix Skin & Hair Clinic");
+  await page.goto("/app/review-requests");
+  await expect(page.locator("p", { hasText: /^Message:/ })).toContainText("thank you for visiting Zentrix Skin & Hair Clinic");
   await page.goto("/app/ai-visibility");
   await expect(page.locator("main")).toContainText("Checking: Zentrix Skin & Hair Clinic");
   expect((await page.locator("details ul li").allTextContents()).some((q) => q.includes("in Cuttack"))).toBe(true);

@@ -259,7 +259,7 @@ test("the chosen listing stays linked after refresh, logout and login, editing d
   await expect(page.locator("main")).toContainText("Business details saved");
   expect(account.data().business).toMatchObject({ location: "Pune West", category: "Hospital", placeId: PLACE.hospital });
   await listed();
-  await page.goto("/app/google-profile");
+  await page.goto("/app/review-requests");
   await expect(page.locator("main")).toContainText(`placeid=${PLACE.hospital}`);
 });
 

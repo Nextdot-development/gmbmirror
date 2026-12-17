@@ -178,10 +178,10 @@ export function candidates(d: GrowthData, rows: ChecklistRow[]): Candidate[] {
         steps: ["Take clear photos of the entrance, reception or inside, your team and your main services.", "Use daylight and avoid people's faces unless they agree.", "Upload them to your Google Business Profile under Photos.", "Add a few new photos every month."],
         benefit: "A fuller, more trustworthy profile. It does not guarantee more calls or a higher position." }));
     if ((items.reviews ?? 20) < 20)
-      out.push(rec({ id: "reviews_count", title: `Ask every ${who === "patients" ? "patient" : "customer"} for a review`, severity: (items.reviews ?? 0) <= 5 ? 84 : (items.reviews ?? 0) <= 10 ? 70 : 52, priority: (items.reviews ?? 0) <= 10 ? "High" : "Medium", difficulty: "Medium", href: "/app/google-profile", measuredAt: audit.at, contentKind: "review_request",
+      out.push(rec({ id: "reviews_count", title: `Ask every ${who === "patients" ? "patient" : "customer"} for a review`, severity: (items.reviews ?? 0) <= 5 ? 84 : (items.reviews ?? 0) <= 10 ? 70 : 52, priority: (items.reviews ?? 0) <= 10 ? "High" : "Medium", difficulty: "Medium", href: "/app/review-requests", measuredAt: audit.at, contentKind: "review_request",
         why: `The number of recent reviews is one of the first things ${who} look at, and it is something you can grow steadily.`,
         evidence: [auditEvidence(REVIEW_TIER[items.reviews ?? 0]), cmp("reviews")],
-        steps: [`Share your review link or QR code with every ${who === "patients" ? "patient" : "customer"} after a visit, not only happy ones.`, "Use the WhatsApp share on the Google profile page.", "Place the printed QR code at the front desk.", "Reply to every review you receive."],
+        steps: [`Share your review link or QR code with every ${who === "patients" ? "patient" : "customer"} after a visit, not only happy ones.`, "Use the Review Requests page to ask on WhatsApp.", "Place the printed QR code at the front desk.", "Reply to every review you receive."],
         benefit: "More, and more recent, reviews over time. Never buy, filter or write reviews yourself." }));
     if ((items.rating ?? 15) < 15)
       out.push(rec({ id: "rating", title: "Improve your average rating", severity: (items.rating ?? 0) === 0 ? 72 : 55, priority: (items.rating ?? 0) <= 5 ? "High" : "Medium", difficulty: "Advanced", href: "/app/reviews", measuredAt: audit.at,

@@ -3,7 +3,7 @@ import { aiCalls, expect, mockAI, retype, setGoogleListing, submit, test } from 
 // Phase 1 feature: reply and post language (English, Hindi, Hinglish).
 
 const rule = { en: "Write in English.", hi: "Write in Hindi using Devanagari script", hinglish: "Roman (English) letters" } as const;
-const whatsapp = { en: /Thank you for visiting/, hi: /आने के लिए धन्यवाद/, hinglish: /aane ke liye dhanyavaad/ } as const;
+const whatsapp = { en: /thank you for visiting/, hi: /आने के लिए धन्यवाद/, hinglish: /aane ke liye dhanyavaad/ } as const;
 
 test("the language field offers English, Hindi and Hinglish, default English", async ({ page, account }) => {
   await page.goto("/app/settings");
@@ -34,7 +34,7 @@ for (const lang of ["hi", "hinglish", "en"] as const) {
     await submit(page, page.getByRole("button", { name: "Draft with Claude" }).first());
     await expect.poll(async () => (await aiCalls()).at(-1)?.system ?? "").toContain(rule[lang]);
 
-    await page.goto("/app/google-profile");
+    await page.goto("/app/review-requests");
     await expect(page.locator("p", { hasText: /^Message:/ })).toHaveText(whatsapp[lang]);
   });
 }

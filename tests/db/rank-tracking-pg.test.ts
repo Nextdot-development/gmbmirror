@@ -68,7 +68,7 @@ test("the setup script's security checks cover the new tables and pass", async (
   const sql = readFileSync(path.join(DIR, "../verify/verify_schema.sql"), "utf8").split("\n").filter((l) => !l.startsWith("\\")).join("\n");
   const rows = ([] as { rows: Record<string, unknown>[] }[]).concat((await t.admin.query(sql)) as never).flatMap((r) => r.rows ?? []);
   assert.deepEqual(rows.filter((r) => "ok" in r && r.ok !== true), []);
-  assert.deepEqual(rows.filter((r) => "rls_on" in r).map((r) => [r.exists, r.rls_on]), Array(10).fill([true, true]));
+  assert.deepEqual(rows.filter((r) => "rls_on" in r).map((r) => [r.exists, r.rls_on]), Array(11).fill([true, true]));
 });
 
 test("constraints: phrases are unique per location, a run refers only to its own location's keyword, and states are consistent", async () => {

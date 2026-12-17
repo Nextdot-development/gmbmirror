@@ -69,14 +69,14 @@ test("review link: custom message, copy actions counted honestly", async ({ page
   await page.locator("#f-reviewMessage").fill("Hi! Thanks for choosing {name}. A review helps others: {link}");
   await submit(page, "Save AI preferences");
   await expect(page.locator("main")).toContainText("AI preferences saved.");
-  await page.goto("/app/google-profile");
+  await page.goto("/app/review-requests");
   await expect(page.locator("p", { hasText: /^Message:/ })).toContainText("Thanks for choosing Zentrix Skin Clinic. A review helps others: https://search.google.com/local/writereview?placeid=ChIJtestPlace123");
   await page.getByRole("button", { name: "Copy link" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Review link copied." })).toBeVisible();
   await expect.poll(() => (Object.values(readData()[account.id].share_events ?? {})[0] as { link_copied?: number } | undefined)?.link_copied ?? 0).toBe(1);
   await page.reload();
   await expect(page.getByTestId("share-counts")).toContainText("1 link copies");
-  await expect(page.getByTestId("share-counts")).toContainText("whether a customer then wrote a review is not known");
+  await expect(page.getByTestId("share-counts")).toContainText("Whether a customer then wrote a review is not known");
   // A message without the link is refused.
   await page.goto("/app/settings");
   await page.locator("#f-reviewMessage").fill("Please review us.");

@@ -31,7 +31,7 @@ export function profileScore(s: GbpProfileSnapshot): ProfileScore {
       ["Write 250 to 750 characters on what you offer, who you serve and where.", "No links, offers or ALL CAPS: Google does not allow them."]),
     item("reviews", "Number of reviews", 10, s.reviewCount === undefined ? null : s.reviewCount >= 50 ? 10 : s.reviewCount >= 10 ? 6 : s.reviewCount > 0 ? 3 : 0,
       s.reviewCount === undefined ? "Google did not report the review count." : `${s.reviewCount} reviews on Google.`,
-      ["Share your review link or QR code with every customer (Google profile page).", "Reply to every review."]),
+      ["Share your review link or QR code with every customer (Review Requests page).", "Reply to every review."]),
     item("rating", "Rating", 5, s.rating === undefined ? null : s.rating >= 4.5 ? 5 : s.rating >= 4 ? 3 : 1,
       s.rating === undefined ? "No rating yet." : `${s.rating.toFixed(1)} average.`, ["Reply to low ratings, fix what they mention, and keep asking every customer for a review."]),
   ];

@@ -1,6 +1,6 @@
 import { Logo } from "@/components/Logo";
 import { AppNav } from "@/components/AppNav";
-import { logOutAction } from "@/app/actions";
+import { LogOutForm, ReviewListGuard } from "@/components/ReviewListGuard";
 import { requireUser } from "@/lib/session";
 import { db } from "@/lib/store";
 import { locationsOf } from "@/lib/ctx";
@@ -16,6 +16,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const locations = (await db.getLocationSummaries(user.id, idx.ids)).map((l, i) => ({ ...l, name: l.name ?? `New location ${i + 1}` }));
   return (
     <div className="min-h-screen md:grid md:grid-cols-[232px_minmax(0,1fr)]">
+      <ReviewListGuard userId={user.id} />
       <aside className="flex flex-col gap-3 border-b border-line bg-surface px-4 py-3 md:sticky md:top-0 md:h-screen md:gap-6 md:border-b-0 md:border-r md:px-3 md:py-5">
         <div className="px-1 md:px-2">
           {/* The brand leads to the public home page; "Dashboard" in the menu leads to /app. */}
@@ -25,15 +26,15 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <AppNav />
         <div className="mt-auto hidden flex-col items-start gap-1 border-t border-line px-2 pt-4 md:flex">
           <p className="caption-5 w-full truncate text-muted" title={user.email}>{user.email}</p>
-          <form action={logOutAction}><button className="side-link -ml-2.5 cursor-pointer" type="submit">Log out</button></form>
+          <LogOutForm><button className="side-link -ml-2.5 cursor-pointer" type="submit">Log out</button></LogOutForm>
         </div>
       </aside>
       <div className="min-w-0 px-4 py-6 sm:px-6 md:py-8 lg:px-10">
         <main id="main" className="w-full max-w-[1320px]">{children}</main>
         {/* The email can be long; it is shortened with … so the page never gets wider than the phone screen. */}
-        <form action={logOutAction} className="mt-8 md:hidden">
+        <LogOutForm className="mt-8 md:hidden">
           <button className="btn btn-ghost btn-sm max-w-full" type="submit" title={user.email}><span className="min-w-0 truncate">Log out ({user.email})</span></button>
-        </form>
+        </LogOutForm>
       </div>
     </div>
   );

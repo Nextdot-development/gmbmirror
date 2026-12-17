@@ -5,7 +5,7 @@
 export const LEGAL: {
   /** Date the legal pages were last changed (shown on each page without a date of its own). */
   updated: string;
-  /** Date the privacy policy was last changed. */
+  /** Date the privacy policy and the cookie policy were last changed. */
   privacyUpdated: string;
   /** Legal name of the person or company that operates GMBmirror. */
   operator?: string;
@@ -15,7 +15,7 @@ export const LEGAL: {
   governingLaw?: string;
 } = {
   updated: "11 December 2026",
-  privacyUpdated: "16 December 2026",
+  privacyUpdated: "17 December 2026",
 };
 
 /** The public trust pages, in menu order. */
