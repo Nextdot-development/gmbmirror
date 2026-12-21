@@ -4,22 +4,21 @@ import { db } from "@/lib/store";
 import { env } from "@/lib/env";
 import { live } from "@/lib/gbp";
 import { historyFor } from "@/lib/listing-history";
-import { categoryQuery } from "@/lib/places";
+import { researchQuery } from "@/lib/keywords";
 import { gridPointsPerDay } from "@/lib/grid";
 import { gridPointsUsed } from "@/lib/grid-server";
-import { ExplainCompetitors } from "@/components/forms";
-import { fmtDate } from "@/components/bits";
-import { Competitors, VisibilityGrid } from "@/components/Places";
-import { HeadToHead } from "@/components/HeadToHead";
+import Link from "next/link";
+import { ArrowRight } from "@phosphor-icons/react/dist/ssr";
+import { VisibilityGrid } from "@/components/Places";
 
 export const metadata: Metadata = { title: "Local visibility" };
 
-/** Where the business shows up around it (the grid), and how it compares with the top results for its category. */
+/** Where the business shows up around it: the grid. */
 export default async function LocalVisibilityPage() {
   const { user, scope, business: b } = await requireBusiness(["google", "places"]);
   const [google, all, used] = await Promise.all([db.getGoogle(scope), db.getPlaces(scope), gridPointsUsed(user.id)]);
   // Only what was measured for the current listing.
-  const places = historyFor(all, b.placeId, categoryQuery(b));
+  const places = historyFor(all, b.placeId, researchQuery(b));
   // Without a public address the owner confirms the middle of the grid. A point confirmed for another listing is not used.
   const snap = live(google) && google.profile?.location === google.locationName && google.profile.placeId === b.placeId ? google.profile : undefined;
   const ownCentre = all.ownCentre?.placeId === b.placeId && snap?.serviceAreaOnly !== false ? all.ownCentre : undefined;
@@ -28,7 +27,6 @@ export default async function LocalVisibilityPage() {
     : !b.placeId
       ? "Add your Google Place ID in Settings (use Find on Google) to turn this on."
       : null;
-  const comparison = note ? undefined : places.competitors?.[0];
   return (
     <div className="flex flex-col gap-8">
       <header>
@@ -44,23 +42,10 @@ export default async function LocalVisibilityPage() {
         )}
       </section>
 
-      <section className="card" aria-labelledby="cmp-h">
-        <h2 id="cmp-h" className="heading-6">You vs competitors</h2>
-        <p className="caption-2 mb-4 mt-1 text-muted">Compared with the top 10 Google results for your category in {b.location}.</p>
-        {comparison ? <HeadToHead snap={comparison} /> : null}
-        {note ? <p className="hint">{note}</p> : <Competitors placeId={b.placeId!} again={Boolean(comparison)} />}
-        {comparison ? (
-          <div className="mt-4" data-testid="competitor-explanation">
-            {comparison.explanation ? (
-              <details className="panel-soft p-4">
-                <summary className="title-4 cursor-pointer text-brand-strong">Why they may be more visible</summary>
-                <p className="body-6 mt-2">{comparison.explanation}</p>
-                <p className="caption-5 mt-1 text-muted">Written by Claude from the comparison counts of {fmtDate(comparison.at)}. An interpretation, not data from Google.</p>
-              </details>
-            ) : <ExplainCompetitors />}
-          </div>
-        ) : null}
-      </section>
+      <Link href="/app/competitors" className="card card-hover flex items-center justify-between gap-4">
+        <span><span className="title-2 block">Who ranks above you, keyword by keyword</span><span className="body-6 text-muted">See your position for each search that matters, and what to do about it.</span></span>
+        <ArrowRight size={20} className="shrink-0 text-brand" aria-hidden />
+      </Link>
     </div>
   );
 }

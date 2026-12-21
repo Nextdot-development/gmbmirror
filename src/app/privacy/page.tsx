@@ -45,11 +45,11 @@ export default function Privacy() {
       <Sec id="collect" title="2. What we collect">
         <Table label="Information we collect" head={["Category", "What", "Source"]} rows={[
           ["Account", "Email address and password. Passwords are handled by our authentication provider (Supabase Auth), stored only in hashed form; we never see them. Whether your email address is confirmed.", "You, at sign-up"],
-          ["Business details", "Business name, website, city, category, phone, services, other names, search phrases to track, language, review request message, automation settings.", "You (and, if you choose, filled in from your Google Business Profile)"],
+          ["Business details", "Business name, website, city, category, phone, services, other names, keywords you want to be found for, language, review request message, automation settings.", "You (and, if you choose, filled in from your Google Business Profile)"],
           ["Google data", "Only if you connect Google. See section 3 for every category.", "Google, with your permission"],
           ["Your content", "Reply drafts and their history, posts (text, button, event or offer details, photo links, schedules), notes, checklist progress, reports, ChatGPT guide notes.", "You, or AI drafts you request"],
           ["Activity records", "Automation log (what automation did and why), background job history, monthly count of AI requests per feature, log of emails sent to you, review-request share counts (WhatsApp chats opened, QR downloads, copies).", "Created by the service"],
-          ["Public listing data", "Results from Google Maps Platform (Places API) for the business finder, the public listing audit, competitor comparisons and the local visibility grid: names, ratings, review counts, categories and positions of businesses in search results.", "Google Places API"],
+          ["Public listing data", "Results from Google Maps Platform (Places API) for the business finder, the public listing audit, keyword position checks and the local visibility grid: names, ratings, review counts, categories and positions of businesses in search results.", "Google Places API"],
           ["Citation Audit", "For each directory: listing links (URLs) found by the search or added by you, comparison results (whether the name, address, phone number and website match your details), your answers when you verify a listing, and the date and time of checks and answers. We also store a short code that shows whether your business details have changed since the last check.", "Created by the service from web search results and your answers"],
           ["Review Requests", "For each tracked review link: a random code, the business it belongs to, and when it was created, opened in WhatsApp and first clicked. Your customer's name, phone number and message are not sent to us or stored by us (see section 3A).", "Created by the service"],
           ["Technical data", "Your IP address, used briefly for rate limits and to protect logins; request records kept by our hosting provider. This includes the IP address and browser of anyone who opens a tracked review link.", "Your browser, or the browser of the person opening the link"],
@@ -117,12 +117,13 @@ export default function Privacy() {
       </Sec>
 
       <Sec id="ai" title="5. AI processing (Anthropic Claude)">
-        <p>{BRAND.name} uses one AI provider: Anthropic&apos;s Claude, through Anthropic&apos;s commercial API. Requests are sent when you ask for a draft or explanation, when you run a visibility grid scan or a citation audit, when your dashboard recommendations are updated, or when automation you turned on drafts a reply. What is sent:</p>
+        <p>{BRAND.name} uses one AI provider: Anthropic&apos;s Claude, through Anthropic&apos;s commercial API. Requests are sent when you ask for a draft or explanation, when you run a visibility grid scan or a citation audit, when you ask for keyword suggestions or check your keywords, when your dashboard recommendations are updated, or when automation you turned on drafts a reply. What is sent:</p>
         <Table label="What is sent to Anthropic" head={["Feature", "Sent to Anthropic"]} rows={[
           ["Review reply drafts and rewrites", "Review text with phone numbers and emails removed, reviewer first name, star rating, your business name, category, city and services, your current draft, a few of your earlier published replies (for style)."],
           ["Post drafts", "Your topic, business details and services, the chosen button, the text of your last few posts."],
           ["Performance explanation", "Your performance totals and their change (no review text)."],
-          ["Competitor explanation", "Counts and averages from the comparison (no competitor names)."],
+          ["Keyword suggestions", "Your business name, category, city and services, your website address, and the category and description from your connected Google Business Profile. Claude opens pages of your website to see what you offer. If you have no website and no services listed, Claude searches the web for your business instead."],
+          ["Keyword plan", "Your business name, category, city and services, whether you have a website, the category and description from your connected Google Business Profile, your keywords, your position for each, and counts from the comparison (no competitor names)."],
           ["Visibility grid reading", "Your business name, category, city, services and search phrases, and counts from the scan, your profile audit and the comparison (no competitor names, no coordinates)."],
           ["Citation Audit", "When you start a search: your business name and address (which may come from your connected Google Business Profile, and which you can review and edit first), your city, the link of a listing you confirmed, and the directory to look in. Claude uses them to search the web. Your phone number and website are not sent."],
           ["Monthly report summary", "The report's figures and statements."],
@@ -137,8 +138,8 @@ export default function Privacy() {
         <Table label="Service providers" head={["Provider", "What it does", "Data involved"]} rows={[
           ["Supabase", "Database and sign-in (accounts, sessions, sign-up and password emails).", "Everything stored by the service."],
           ["Vercel", "Hosting: runs the website and server code, scheduled background jobs.", "All data passes through its servers while being processed; request logs."],
-          ["Anthropic", "Claude AI drafts and explanations, and Citation Audit searches (section 5).", "The text listed in section 5."],
-          ["Google", "Google sign-in, Business Profile APIs, Places API.", "Your Google authorisation, what you publish, the searches the visibility grid and finder make."],
+          ["Anthropic", "Claude AI drafts and explanations, keyword suggestions, and Citation Audit searches (section 5).", "The text listed in section 5."],
+          ["Google", "Google sign-in, Business Profile APIs, Places API.", "Your Google authorisation, what you publish, the searches the visibility grid, keyword check and finder make."],
           ["Resend", "Delivers app emails (security notices, reports, alerts, contact form), when email is enabled.", "Your email address and the email's content (a report email includes the report PDF)."],
         ]} />
         <p>WhatsApp is not one of our service providers: {BRAND.name} sends it nothing. When a business presses &quot;Open WhatsApp&quot;, its browser opens WhatsApp directly (section 3A).</p>

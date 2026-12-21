@@ -72,7 +72,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
           ) : (
             <div className="max-w-[260px]">
               <p className="title-3">Not measured yet</p>
-              <p className="caption-2 mt-1 text-muted">The score appears after your first profile audit, visibility check, competitor comparison or rank scan.</p>
+              <p className="caption-2 mt-1 text-muted">The score appears after your first profile audit, visibility check, keyword check or rank scan.</p>
             </div>
           )}
           <ul className="grid gap-2 sm:grid-cols-2" aria-label="Measures">
@@ -129,15 +129,15 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       <div className="grid gap-4 lg:grid-cols-2">
         {/* 3. Competitor insights */}
         <section aria-labelledby="cmp-h" className="card">
-          <h2 id="cmp-h" className="heading-6">Competitor insights</h2>
+          <h2 id="cmp-h" className="heading-6">Keywords and competitors</h2>
           {view.competitor ? (
             <>
               <ul className="body-6 mt-3 flex flex-col gap-2">{view.competitor.lines.map((l) => <li key={l}>{l}</li>)}</ul>
-              <Source>competitor comparison, {fmtDate(view.competitor.snapshot.at)}. Counts only; open Local visibility for the full table.</Source>
+              <Source>keyword check, {fmtDate(view.competitor.snapshot.at)}. <Link href="/app/competitors" className="underline">See every keyword</Link></Source>
             </>
           ) : (
             <p className="body-6 mt-3 text-muted">
-              No comparison yet. {b.placeId ? <Link href="/app/local-visibility" className="underline">Compare with competitors</Link> : <Link href="/app/settings" className="underline">Add your Google Place ID</Link>} to see where nearby businesses are ahead.
+              No keyword check yet. {b.placeId ? <Link href="/app/competitors" className="underline">Check your keywords</Link> : <Link href="/app/settings" className="underline">Add your Google Place ID</Link>} to see who is shown for the searches that matter to you.
             </p>
           )}
         </section>

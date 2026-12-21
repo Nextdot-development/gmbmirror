@@ -1,7 +1,8 @@
 import "server-only";
-import { categoryInfo, typeMatchesCategory } from "./business";
-import type { Business, GoogleVerdict } from "./types";
-import { analyseCompetitors, type Comparable } from "./competition";
+import { typeMatchesCategory } from "./business";
+import type { Business, CompetitorMetric, GoogleVerdict, KeywordResult } from "./types";
+import { analyseCompetitors, metricsForHistory, type Comparable } from "./competition";
+import { DEPTH, searchFor, TOP } from "./keywords";
 import { GRID_LANGUAGE, GRID_REGION, gridLeaders, gridPoints, gridSpacingKm, validPoint } from "./grid";
 import { GOOGLE_QUOTA, pausePlaces, reservePlaces, resetPlacesGuard } from "./places-guard";
 import type { GridLeader, GridPoint, LatLng } from "./types";
@@ -425,51 +426,69 @@ export async function profileAudit(placeId: string, b: Business): Promise<AuditR
   return { name: p.displayName?.text ?? "Your business", score: items.reduce((s, i) => s + i.points, 0), items, checklist: verdicts };
 }
 
-/* ---------------- Competitors ---------------- */
+/* ---------------- Keyword research ---------------- */
 
 // Website, phone and hours are in the same Text Search price tier as rating and review count, so they add no cost.
 const COMPETITOR_MASK =
   "places.id,places.displayName,places.rating,places.userRatingCount,places.photos,places.primaryType,places.primaryTypeDisplayName,places.websiteUri,places.nationalPhoneNumber,places.regularOpeningHours";
 
-export function categoryQuery(b: Business): string {
-  const c = categoryInfo(b.category, b.type);
-  return `${c.many} in ${b.location}`;
-}
+const OWN_FIELDS = "id,displayName,rating,userRatingCount,photos,primaryType,primaryTypeDisplayName,websiteUri,nationalPhoneNumber,regularOpeningHours";
 
-export async function competitors(placeId: string, b: Business) {
-  const query = categoryQuery(b);
-  const raw = await newOrLegacy(
-    () => textSearch(query, COMPETITOR_MASK, { pageSize: 10 }),
-    async () => (await legacyTextSearch(query)).slice(0, 10),
-  );
-  const index = raw.findIndex((p) => p.id === placeId);
-  const youRaw =
-    index >= 0
-      ? raw[index]
-      : await newOrLegacy(
-          () =>
-            places<RawPlace>(
-              `/places/${encodeURIComponent(placeId)}`,
-              "id,displayName,rating,userRatingCount,photos,primaryType,primaryTypeDisplayName,websiteUri,nationalPhoneNumber,regularOpeningHours",
-            ),
-          () => legacyDetails(placeId, "place_id,name,rating,user_ratings_total,photos,types,website,formatted_phone_number,opening_hours"),
+/** One keyword as the page shows it right after a check. The businesses are Google content: for this view only, never stored. */
+export type KeywordView = KeywordResult & {
+  /** The first 10 results, in Google's order. The owner is among them when in the top 10. */
+  list: PlaceSummary[];
+  you: PlaceSummary;
+  /** The main Google category most of the others share. */
+  commonType?: { label: string; count: number; of: number };
+};
+
+/**
+ * Searches Google for each phrase in the owner's city and finds exactly this Place ID in the first 20 results. One Text
+ * Search per phrase, and one Place Details read when the owner is in none of them. A phrase Google did not answer is
+ * returned in `failed`, never as "not found". Throws Google's error when none could be searched.
+ */
+export async function keywordRanks(placeId: string, city: string, phrases: string[]): Promise<{ views: KeywordView[]; failed: string[]; metrics: CompetitorMetric[]; compared: number }> {
+  const found: { phrase: string; raw: RawPlace[] }[] = [], failed: string[] = [];
+  let error: unknown;
+  for (let i = 0; i < phrases.length; i += 4) {
+    await Promise.all(phrases.slice(i, i + 4).map(async (phrase) => {
+      const query = searchFor(phrase, city);
+      try {
+        const raw = await newOrLegacy(
+          () => textSearch(query, COMPETITOR_MASK, { pageSize: DEPTH, languageCode: GRID_LANGUAGE, regionCode: GRID_REGION }),
+          () => legacyTextSearch(query),
         );
-  const analysis = analyseCompetitors(comparable(youRaw), raw.map(comparable));
-  const position = index >= 0 ? index + 1 : null;
-  const gaps = [...(position === null ? [`You are not in the top ${raw.length} Google results for "${query}".`] : []), ...analysis.gaps];
-  // The most common primary category among the results, to show what Google groups you with.
-  const types = raw.filter((p) => p.id !== placeId).map((p) => p.primaryTypeDisplayName?.text ?? p.primaryType).filter((t): t is string => Boolean(t));
-  const counts = types.reduce<Record<string, number>>((m, t) => ((m[t] = (m[t] ?? 0) + 1), m), {});
-  const commonType = Object.entries(counts).sort((x, y) => y[1] - x[1])[0];
-  return {
-    query,
-    list: raw.map(summary),
-    position,
-    you: summary(youRaw),
-    gaps,
-    analysis,
-    commonType: commonType ? { label: commonType[0], count: commonType[1], of: types.length } : undefined,
-  };
+        found.push({ phrase, raw: raw.slice(0, DEPTH) });
+      } catch (e) {
+        error ??= e;
+        failed.push(phrase);
+      }
+    }));
+    // Google's quota ran out: more searches would only fail the same way.
+    if (error instanceof PlacesError && error.quota) { failed.push(...phrases.slice(i + 4)); break; }
+  }
+  if (!found.length) throw error ?? new Error("Google did not answer. Try again.");
+  const mine = found.flatMap((f) => f.raw).find((p) => p.id === placeId)
+    ?? await newOrLegacy(() => places<RawPlace>(`/places/${encodeURIComponent(placeId)}`, OWN_FIELDS), () => legacyDetails(placeId, "place_id,name,rating,user_ratings_total,photos,types,website,formatted_phone_number,opening_hours"));
+  const views = phrases.flatMap((phrase): KeywordView[] => {
+    const raw = found.find((f) => f.phrase === phrase)?.raw;
+    if (!raw) return [];
+    const at = raw.findIndex((p) => p.id === placeId), top = raw.slice(0, TOP), others = top.filter((p) => p.id !== placeId);
+    const typed = others.filter((p) => p.primaryType), count = new Map<string, number>();
+    for (const p of typed) count.set(p.primaryType!, (count.get(p.primaryType!) ?? 0) + 1);
+    const common = [...count].sort((x, y) => y[1] - x[1])[0];
+    return [{
+      phrase, position: at >= 0 ? at + 1 : null, compared: others.length,
+      metrics: metricsForHistory(analyseCompetitors(comparable(mine), others.map(comparable))),
+      ...(mine.primaryType && typed.length ? { category: { same: count.get(mine.primaryType) ?? 0, of: typed.length } } : {}),
+      list: top.map(summary), you: summary(mine),
+      ...(common ? { commonType: { label: typed.find((p) => p.primaryType === common[0])!.primaryTypeDisplayName?.text ?? common[0].replace(/_/g, " "), count: common[1], of: typed.length } } : {}),
+    }];
+  });
+  // Every business met in any of the searches, counted once.
+  const all = new Map(found.flatMap((f) => f.raw.slice(0, TOP)).filter((p) => p.id !== placeId).map((p) => [p.id, p]));
+  return { views, failed, metrics: metricsForHistory(analyseCompetitors(comparable(mine), [...all.values()].map(comparable))), compared: all.size };
 }
 
 /* ---------------- Visibility grid ---------------- */

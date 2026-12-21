@@ -21,7 +21,7 @@ export type Business = {
   language?: ReplyLanguage;
   /** Services the business offers (up to 10). Used in post drafts and service-specific visibility questions. */
   services?: string[];
-  /** Search phrases to track in the rank grid (up to 5). */
+  /** The searches the business wants to be found for (up to 8): keyword research, and offered in the visibility grid. */
   keywords?: string[];
   /** The review request message, with {customer}, {name} (the business) and {link} placeholders. Missing: the standard message. */
   reviewMessage?: string;
@@ -232,6 +232,23 @@ export type CompetitorSnapshot = {
   at: string; query: string; position: number | null; compared: number; metrics: CompetitorMetric[]; placeId?: string;
   /** Claude's explanation of these counts, written on request (our own text, not Google content). */
   explanation?: string;
+  /** Keyword research: the owner's position in the search for each keyword. The counts are kept for the latest check only. */
+  keywords?: KeywordResult[];
+  plan?: KeywordPlan;
+};
+
+/** One keyword: the owner's position (null: not in the results) and counts against the first 10 businesses. */
+export type KeywordResult = {
+  phrase: string; position: number | null; compared: number; metrics: CompetitorMetric[];
+  /** How many of them Google files under the same main category as the owner. */
+  category?: { same: number; of: number };
+};
+/** Claude's plan for these results, checked against them (see keywords.ts). */
+export type KeywordPlan = {
+  at: string; headline: string; summary: string;
+  actions: { title: string; detail: string }[];
+  /** `service`: text to paste in the Services section of the Google profile. */
+  keywords: { phrase: string; why: string; next: string; service?: { name: string; description: string } }[];
 };
 
 /**

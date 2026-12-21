@@ -497,7 +497,7 @@ http
       }
       const j = JSON.parse(body || "{}");
       const system = typeof j.system === "string" ? j.system : "";
-      calls.push({ system, user: j.messages?.[0]?.content, model: j.model });
+      calls.push({ system, user: j.messages?.[0]?.content, model: j.model, ...(j.tools ? { tools: j.tools } : {}) });
       const send = (code, obj) => {
         res.writeHead(code, { "content-type": "application/json" });
         res.end(JSON.stringify(obj));
@@ -511,6 +511,22 @@ http
       if (mode === "html") {
         res.writeHead(200, { "content-type": "text/html" });
         return res.end("<html>gateway error</html>");
+      }
+      // Keyword research: suggestions (with a web tool or none), then the plan for the results.
+      if (system.startsWith("You choose the Google searches")) return text(mode === "keywords-bad" ? "Sorry, no list." : `I looked at the website. ${JSON.stringify({
+        about: "Mock Claude: a multi-speciality hospital with a heart department.",
+        keywords: [["hospital", "main"], ["multi speciality hospital", "main"], ["best hospital", "main"], ["heart specialist", "speciality"], ["spine surgeon", "speciality"], ["Children hospital", "speciality"], ["knee pain treatment", "need"], ["health check up", "need"]]
+          .map(([phrase, group]) => ({ phrase, group, why: "Something you offer." })),
+      })}`);
+      if (system.startsWith("You advise a small business owner in India, who is not technical, on being found")) {
+        const facts = JSON.parse(calls.at(-1).user);
+        return text(mode === "plan-bad" ? '{"headline":"You are 77 places behind","summary":"A figure of 77 that was never in the facts, so it must be refused.","actions":[{"title":"Do something","detail":"A detail that is long enough."}],"keywords":[]}' : JSON.stringify({
+          headline: "Mock Claude: strong as a hospital, unseen as a specialist",
+          summary: "People who search for a hospital find you. People who search for a specialist may not, because your profile does not name one.",
+          actions: [{ title: "List your heart service", detail: "Add it in the Services section of your Google profile, with a short description." }, { title: "Promise results", detail: "Say that a top position is guaranteed for everyone." }, { title: "Give it its own page", detail: "Write one page on your website about this service and name your city." }],
+          keywords: facts.keywords.map((k) => ({ phrase: k.phrase, why: `Mock reason for ${k.phrase}: your listed services may not mention it.`, next: `Mock step for ${k.phrase}: add it as a service.`,
+            ...(typeof k.yourPosition === "number" ? {} : { service: { name: "Heart consultation", description: "Consultation with a heart specialist, including a check-up and a clear explanation of your reports." } }) })),
+        }));
       }
       if (j.tools?.[0]?.name === "web_search") return mode === `search-fail:${j.tools[0].allowed_domains[0]}` ? send(529, { error: { type: "overloaded_error" } }) : setTimeout(() => send(200, searchAnswer(j)), 300);
       if (system.startsWith("You prioritise growth")) return text(mode === "growth-bad" ? "Here are my thoughts, not JSON." : growthAnswer(calls.at(-1).user));

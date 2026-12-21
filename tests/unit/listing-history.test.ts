@@ -54,3 +54,12 @@ test("saved reports lose only the line about competitor movement and what the su
   assert.deepEqual([out[0].sections[0].lines, out[0].summary, out[1]], [[own], "You were seen at 20 points. Reply to reviews.", other]);
   assert.equal(reportsWithoutCompetitorMovement(out), out);
 });
+
+test("older keyword checks keep only the owner's own positions", () => {
+  const m = [{ metric: "reviews" as const, known: 9, ahead: 7, behind: 2 }];
+  const one = (at: string) => ({ at, query: "q", placeId: "P1", position: 3, compared: 9, metrics: m, plan: { at, headline: "h", summary: "s", actions: [], keywords: [] }, keywords: [{ phrase: "spine surgeon", position: 3, compared: 9, metrics: m, category: { same: 2, of: 9 } }] });
+  const now = withoutCompetitorHistory({ profileScores: [], scans: [], competitors: [one("2"), one("1")] } as PlacesHistory);
+  assert.deepEqual(now.competitors![0], one("2"), "the latest stays whole");
+  assert.deepEqual(now.competitors![1], { at: "1", query: "q", placeId: "P1", position: 3, compared: 9, metrics: [], keywords: [{ phrase: "spine surgeon", position: 3, compared: 9, metrics: [] }] });
+  assert.equal(withoutCompetitorHistory(now), now);
+});

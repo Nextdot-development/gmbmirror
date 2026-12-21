@@ -30,7 +30,9 @@ test("the bug: writing back a copy read before the scan finished deletes the sca
   assert.equal((await db.getPlaces(s)).scans.length, 0, "reproduces the loss");
 });
 
-test("audit, comparison, explanation and listing change all keep a scan saved while they were running", async () => {
+const plan = { at: "x", headline: "h", summary: "s", actions: [], keywords: [] };
+
+test("audit, comparison, plan and listing change all keep a scan saved while they were running", async () => {
   const s = { userId: "race-new", loc: "main" };
   await h.recordComparison(s, comparison(1));
   const copy = await db.getPlaces(s);
@@ -39,10 +41,10 @@ test("audit, comparison, explanation and listing change all keep a scan saved wh
   assert.equal(await h.recordAudit(s, audit(50)), undefined);
   assert.equal(await h.recordAudit(s, audit(60)), 50, "the previous score is read in the same step");
   await h.recordComparison(s, comparison(2));
-  await h.recordExplanation(s, comparison(1), "why");
+  await h.recordPlan(s, comparison(1), plan);
   await h.relabelHistory(s, A);
   const now = await db.getPlaces(s);
-  assert.deepEqual([now.scans.map((x) => x.id), now.profileScores.map((x) => x.score), now.competitors!.map((c) => c.explanation)], [["s1"], [60, 50], [undefined, "why"]]);
+  assert.deepEqual([now.scans.map((x) => x.id), now.profileScores.map((x) => x.score), now.competitors!.map((c) => c.plan?.headline)], [["s1"], [60, 50], [undefined, "h"]]);
 });
 
 test("all of them at once, many times: nothing is lost", async () => {
@@ -52,10 +54,10 @@ test("all of them at once, many times: nothing is lost", async () => {
   assert.deepEqual([now.scans.length, now.profileScores.length, now.competitors!.length, now.ownCentre!.placeId], [10, 10, 10, A]);
 });
 
-test("an explanation for a comparison that is gone changes nothing", async () => {
+test("a plan for a comparison that is gone changes nothing", async () => {
   const s = { userId: "race-gone", loc: "main" };
   await h.recordScan(s, scan(1));
-  await h.recordExplanation(s, comparison(9), "late");
+  await h.recordPlan(s, comparison(9), plan);
   assert.deepEqual((await db.getPlaces(s)).competitors, undefined);
 });
 

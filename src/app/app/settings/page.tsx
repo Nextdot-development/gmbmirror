@@ -114,7 +114,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
       <section className="scroll-mt-8" aria-labelledby="listing-h" id="listing">
         <h2 id="listing-h" className="heading-6">Public Google listing</h2>
         <p className="body-6 mb-4 mt-1 text-muted">
-          The public listing the profile audit, competitor comparison, visibility grid and review link use. Reading it does not connect your Business Profile.
+          The public listing the profile audit, keyword check, visibility grid and review link use. Reading it does not connect your Business Profile.
         </p>
         {listingFromProfile ? (
           <p className="inset body-6" data-testid="listing-from-profile">

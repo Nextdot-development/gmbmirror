@@ -88,6 +88,7 @@ Names are exactly as the code reads them. **Public** means compiled into browser
 | `GOOGLE_PLACES_API_KEY` | no | for finder, audit, grid | |
 | `ANTHROPIC_API_KEY` | no | yes | `ANTHROPIC_MODEL` optional. |
 | `AI_MONTHLY_CALL_LIMIT`, `GBP_QPM_GUARD` | no | no | Defaults 600, 250. |
+| `KEYWORD_SEARCHES_PER_DAY` | no | no | Competitors page: Google searches per user per 24 hours, one per keyword checked or opened. Default 40. Each is a paid Google request. |
 | `GRID_POINTS_PER_DAY`, `PLACES_REQUESTS_PER_HOUR`, `COMPETITOR_NAMES_PER_HOUR` | no | no | Per user. Defaults 500, 500, 100. A value already set here wins over the default. |
 | `PLACES_QPM_GUARD` | no | no | Google Places requests a minute, all users together, per Google method. Default 300, at least 25. At most half of the quota shown in Google Cloud. After a 429 from Google that method pauses for everyone until Google's retry time. |
 | `COMPETITOR_NAME_CACHE_SECONDS` | no | **set to `0`** | `0` turns the name cache off. **If unset, the code keeps names in memory for 600 seconds**, which Google's policy does not clearly allow. At most 3600. |

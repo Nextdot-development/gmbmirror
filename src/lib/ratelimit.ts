@@ -72,7 +72,7 @@ export function positiveSetting(name: string, fallback: number): number {
   return Number.isFinite(n) && n >= 1 ? Math.floor(n) : fallback;
 }
 /**
- * Google Places requests per user and hour: business finder, profile audit, competitor comparison, and finding the
+ * Google Places requests per user and hour: business finder, profile audit, and finding the
  * middle of a grid. Grid searches and competitor names have their own limits, so none of the three can block another.
  */
 export const placesLimit = (): Limit => ({ limit: positiveSetting("PLACES_REQUESTS_PER_HOUR", 500), windowMs: HOUR_MS });
@@ -84,6 +84,12 @@ export const placesLimit = (): Limit => ({ limit: positiveSetting("PLACES_REQUES
 export const placesMinuteLimit = (): Limit => ({ limit: Math.max(25, positiveSetting("PLACES_QPM_GUARD", 300)), windowMs: 60_000 });
 /** Competitor names read from Google per user and hour. Names still in the short cache are not counted. */
 export const competitorNamesLimit = (): Limit => ({ limit: positiveSetting("COMPETITOR_NAMES_PER_HOUR", 100), windowMs: HOUR_MS });
+
+/**
+ * Keyword research: Google searches per user and day, one for each keyword checked or opened. These ask for ratings and
+ * review counts, so Google charges for each one.
+ */
+export const keywordLimit = (): Limit => ({ limit: positiveSetting("KEYWORD_SEARCHES_PER_DAY", 40), windowMs: 24 * HOUR_MS });
 
 /**
  * Citation Audit: directories searched, one paid Claude web search each (about $0.04). Per user and day, per user and

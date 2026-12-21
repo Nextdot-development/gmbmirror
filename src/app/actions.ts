@@ -9,7 +9,7 @@ import { notifyAccountDeleted, notifyReport, notifySecurity, savePrefs, sendSupp
 import { emailConfigured } from "@/lib/email";
 import { requireScope } from "@/lib/ctx";
 import { db, type Scope } from "@/lib/store";
-import { aiGrowthRecommendations, draftActionContent, draftPost, draftPostVariants, draftReply, explainCompetitors, explainInsights, METHODOLOGY, readScan, runVisibility, visibilityFixes, type ReplyVariant } from "@/lib/ai";
+import { aiGrowthRecommendations, draftActionContent, draftPost, draftPostVariants, draftReply, explainInsights, METHODOLOGY, planKeywords, readScan, suggestKeywords, runVisibility, visibilityFixes, type ReplyVariant } from "@/lib/ai";
 import { classifyReview, defaultAutomation, replyIssues } from "@/lib/review-safety";
 import { logAutomation } from "@/lib/job-handlers";
 import { buildMonthlyReport, savedReports } from "@/lib/reports";
@@ -23,20 +23,21 @@ import { cancelJobs, cancelLocationJobs, cancelMatching, enqueue } from "@/lib/j
 import { env } from "@/lib/env";
 import { BRAND } from "@/lib/brand";
 const BRAND_EMAIL = BRAND.email;
-import { clearShared, clientIp, LIMITS, peekShared, placesBudget, refundShared, takeShared, waitMessage } from "@/lib/ratelimit";
+import { clearShared, clientIp, keywordLimit, LIMITS, peekShared, placesBudget, quotaLeft, refundShared, takeShared, waitMessage } from "@/lib/ratelimit";
 import { recognisedDevice, rememberDevice } from "@/lib/device";
 import { AUDIT_ITEMS, CATEGORIES, categoryInfo, CHATGPT_PREPARE } from "@/lib/business";
 import { defaultCategory, forgetGoogleValues } from "@/lib/business-sync";
 import type { GbpLocation } from "@/lib/gbp-api";
 import type { Business, GoogleConnection, GoogleVerdict, GridLeader, PostDraft, ReplyDraft, ReplyHistoryEntry } from "@/lib/types";
-import { metricsForHistory } from "@/lib/competition";
 import { historyFor } from "@/lib/listing-history";
-import { recordAudit, recordComparison, recordExplanation, recordOwnCentre, recordReading, relabelHistory } from "@/lib/places-history";
+import { recordAudit, recordComparison, recordOwnCentre, recordPlan, recordReading, relabelHistory } from "@/lib/places-history";
 import { runVisibilityScan } from "@/lib/visibility-scan";
 import { dashboardReturn } from "@/lib/return-to";
-import { categoryQuery, competitors, findPlaces, isNotFound, placeSummary, profileAudit, validPlaceId, type AuditItem, type PlaceSummary } from "@/lib/places";
+import { findPlaces, isNotFound, keywordRanks, placeSummary, profileAudit, validPlaceId, type AuditItem, type KeywordView, type PlaceSummary } from "@/lib/places";
 import { conclusive, GRID_SIZE, parsePoint, previousOf } from "@/lib/grid";
 import { scanFacts } from "@/lib/grid-insight";
+import { researchFacts } from "@/lib/keyword-plan";
+import { cleanPhrases, MAX_KEYWORDS, researchQuery, type KeywordIdeas } from "@/lib/keywords";
 import { runCitationAudit } from "@/lib/citation-audit";
 import { afterAnswer, DIRECTORIES, directoriesFor, isDirectory, isOwnerCheck, pastedUrl, phonesIn, type Answer, type Seen } from "@/lib/citations";
 import { CODE, messageProblem, standardMessage } from "@/lib/review-requests";
@@ -258,7 +259,7 @@ const aiPrefsSchema = z.object({
   aliases: lines(5, 120, "other names"),
   customQuestions: lines(3, 200, "questions"),
   services: lines(10, 60, "services"),
-  keywords: lines(5, 80, "search phrases"),
+  keywords: lines(MAX_KEYWORDS, 80, "keywords"),
   reviewMessage: z.string().trim().max(500, "Keep the message under 500 characters.").optional(),
 });
 
@@ -1158,45 +1159,105 @@ export async function profileAuditAction(_: AuditState, __: FormData): Promise<A
   }
 }
 
-export type CompetitorState = { error?: string } & Partial<Awaited<ReturnType<typeof competitors>>>;
+/* ---------------- Keywords and competitors ---------------- */
 
-export async function competitorsAction(_: CompetitorState, __: FormData): Promise<CompetitorState> {
+/** The connected Business Profile's own category and description, when it is this listing's. */
+async function ownProfile(scope: Scope, b: Business) {
+  const g = await db.getGoogle(scope), p = live(g) && g.profile?.location === g.locationName ? g.profile : undefined;
+  return p && (!p.placeId || p.placeId === b.placeId) ? { category: p.category, description: p.description } : undefined;
+}
+
+const SWITCHED = "You switched to another business in the meantime. Reload the page and try again.";
+export type IdeasState = { error?: string; ideas?: KeywordIdeas };
+
+/** Claude suggests the searches this business should be found for. Nothing is saved until the owner chooses. */
+export async function keywordIdeasAction(loc: string): Promise<IdeasState> {
   const { user, scope } = await requireScope();
+  if (loc !== scope.loc) return { error: SWITCHED };
   const b = await db.getBusiness(scope);
-  if (!b?.placeId || !validPlaceId(b.placeId)) return { error: "Add your Google Place ID in Settings first." };
-  const wait = await placesBudget(user.id, 2);
-  if (wait) return { error: wait };
+  if (!b) return { error: "Add your business details first." };
+  if (!env.anthropicConfigured()) return { error: "Claude is not available right now. Type your own keywords below." };
+  const rl = await takeShared(`draft:${user.id}`, LIMITS.draftPerUser);
+  if (!rl.ok) return { error: waitMessage("AI requests", rl.retryAfterSec) };
   try {
-    const r = await competitors(b.placeId, b);
-    // Counts only (how many were ahead or behind); names, ratings and other Google values are not kept.
-    await recordComparison(scope, { at: new Date().toISOString(), query: r.query, position: r.position, compared: r.analysis.compared, metrics: metricsForHistory(r.analysis), placeId: b.placeId });
-    revalidatePath("/app", "layout");
-    return r;
+    return { ideas: await suggestKeywords(b, await ownProfile(scope, b)) };
   } catch (e) {
-    return { error: e instanceof Error ? e.message : "The comparison failed." };
+    return { error: e instanceof Error ? e.message : "Claude could not suggest keywords. Type your own below." };
   }
 }
 
-/** Claude's explanation of the latest competitor comparison for the current listing and search (saved with it). */
-export async function explainCompetitorsAction(): Promise<FormState> {
+/** Counts paid Google searches for keyword research. Returns why not, or null. */
+async function keywordBudget(userId: string, n: number): Promise<string | null> {
+  const limit = keywordLimit(), key = `keywords:${userId}`, r = await takeShared(key, limit, n);
+  if (r.ok) return null;
+  const { left, resetSec } = await quotaLeft(key, limit), hours = Math.max(1, Math.ceil(resetSec / 3600));
+  return `You have reached GMBmirror's limit of ${limit.limit} keyword searches a day. This needs ${n}, and ${left} ${left === 1 ? "is" : "are"} left. The count starts again in about ${hours} hour${hours === 1 ? "" : "s"}.`;
+}
+
+export type RanksState = { error?: string; /** Fresh from Google, for this page view only. */ views?: KeywordView[]; failed?: string[] };
+
+/** Saves the chosen keywords and checks the owner's position for each. */
+export async function checkKeywordsAction(loc: string, chosen: string[]): Promise<RanksState> {
   const { user, scope } = await requireScope();
+  if (loc !== scope.loc) return { error: SWITCHED };
+  const b = await db.getBusiness(scope);
+  if (!b?.placeId || !validPlaceId(b.placeId)) return { error: "Add your Google Place ID in Settings first." };
+  const phrases = cleanPhrases(Array.isArray(chosen) ? chosen.filter((x) => typeof x === "string") : []);
+  if (!phrases.length) return { error: "Choose or type at least one keyword." };
+  await db.saveBusiness(scope, { ...b, keywords: phrases });
+  const wait = await keywordBudget(user.id, phrases.length);
+  if (wait) { revalidatePath("/app/competitors"); return { error: wait }; }
+  try {
+    const r = await keywordRanks(b.placeId, b.location, phrases);
+    // Google does not charge for a search it did not answer.
+    if (r.failed.length) await refundShared(`keywords:${user.id}`, r.failed.length);
+    const keywords = r.views.map(({ phrase, position, compared, metrics, category }) => ({ phrase, position, compared, metrics, ...(category ? { category } : {}) }));
+    const best = Math.min(...keywords.map((k) => k.position ?? Infinity));
+    // Positions and counts only; names, ratings and other Google values are not kept.
+    await recordComparison(scope, { at: new Date().toISOString(), query: researchQuery(b), position: Number.isFinite(best) ? best : null, compared: r.compared, metrics: r.metrics, keywords, placeId: b.placeId });
+    revalidatePath("/app", "layout");
+    return { views: r.views, failed: r.failed };
+  } catch (e) {
+    await refundShared(`keywords:${user.id}`, phrases.length);
+    return { error: e instanceof Error ? e.message : "Your keywords could not be checked." };
+  }
+}
+
+/** Who Google shows for one of the owner's saved keywords, read again after the page was reloaded. */
+export async function keywordBusinessesAction(loc: string, phrase: string): Promise<{ error?: string; view?: KeywordView }> {
+  const { user, scope } = await requireScope();
+  if (loc !== scope.loc) return { error: SWITCHED };
+  const b = await db.getBusiness(scope);
+  const mine = b?.keywords?.find((k) => k === phrase);
+  if (!b?.placeId || !validPlaceId(b.placeId) || !mine) return { error: "This keyword is no longer in your list. Reload the page." };
+  const wait = await keywordBudget(user.id, 1);
+  if (wait) return { error: wait };
+  try {
+    return { view: (await keywordRanks(b.placeId, b.location, [mine])).views[0] };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "The businesses could not be loaded." };
+  }
+}
+
+/** Claude's plan for the latest keyword check. Written once and saved with it. */
+export async function keywordPlanAction(loc: string): Promise<FormState> {
+  const { user, scope } = await requireScope();
+  if (loc !== scope.loc) return { error: SWITCHED };
   const b = await db.getBusiness(scope);
   if (!b) return { error: "Add your business details first." };
-  const all = await db.getPlaces(scope);
-  const snap = historyFor(all, b.placeId, categoryQuery(b)).competitors?.[0];
-  if (!snap) return { error: "Run the competitor comparison first." };
-  if (snap.explanation) return { ok: "Explained." };
+  const snap = historyFor(await db.getPlaces(scope), b.placeId, researchQuery(b)).competitors?.[0];
+  if (!snap?.keywords?.length) return { error: "Check your rankings first." };
+  if (snap.plan) return { ok: "Ready." };
+  if (!env.anthropicConfigured()) return { error: "Claude is not available right now." };
   const rl = await takeShared(`draft:${user.id}`, LIMITS.draftPerUser);
   if (!rl.ok) return { error: waitMessage("AI requests", rl.retryAfterSec) };
-  const facts = `Search: "${snap.query}". Businesses compared: ${snap.compared}. Owner's position: ${snap.position ?? "not in the top results"}.\n` +
-    snap.metrics.map((m) => `${m.metric}: data for ${m.known}; ahead of the owner: ${m.ahead}; behind: ${m.behind}${m.youHave === undefined ? "" : `; the owner has it: ${m.youHave ? "yes" : "no"}`}`).join("\n");
   try {
-    const text = await explainCompetitors(b, facts);
-    await recordExplanation(scope, snap, text);
-    revalidatePath("/app/local-visibility");
-    return { ok: "Explained." };
+    const facts = researchFacts(b, categoryInfo(b.category, b.type).about, snap.keywords, await ownProfile(scope, b));
+    await recordPlan(scope, snap, await planKeywords(b, facts));
+    revalidatePath("/app/competitors");
+    return { ok: "Ready." };
   } catch (e) {
-    return { error: e instanceof Error ? e.message : "Could not explain the comparison." };
+    return { error: e instanceof Error ? e.message : "Claude could not write the plan." };
   }
 }
 
@@ -1218,7 +1279,7 @@ export async function readScanAction(scanId: string): Promise<FormState> {
   const { user, scope } = await requireScope();
   const b = await db.getBusiness(scope);
   if (!b) return { error: "Add your business details first." };
-  const h = historyFor(await db.getPlaces(scope), b.placeId, categoryQuery(b));
+  const h = historyFor(await db.getPlaces(scope), b.placeId, researchQuery(b));
   const scan = h.scans.find((s) => s.id === scanId);
   if (!scan) return { error: "That scan is no longer available. Reload the page." };
   if (scan.reading) return { ok: "Ready." };
@@ -1478,7 +1539,7 @@ const citationSchema = z.object({
 });
 
 /** Tabs opened before the owner switched business must not act on the one now shown. */
-const otherLocation = (scope: Scope, fd: FormData) => (fd.get("loc") === scope.loc ? null : "You switched to another business in the meantime. Reload the page and try again.");
+const otherLocation = (scope: Scope, fd: FormData) => (fd.get("loc") === scope.loc ? null : SWITCHED);
 
 /** Searches the chosen directories for the owner's listings. `only`: one directory ("Check again"). */
 export async function startCitationAuditAction(prev: CitationState, fd: FormData): Promise<CitationState> {

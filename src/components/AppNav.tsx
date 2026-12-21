@@ -2,12 +2,13 @@
 import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { Gauge, MapPinArea, ChatCircleText, Megaphone, MagnifyingGlass, ListChecks, GearSix, CaretRight, MapTrifold, Storefront, FileText, AddressBook, WhatsappLogo } from "@phosphor-icons/react";
+import { Gauge, MapPinArea, ChatCircleText, Megaphone, MagnifyingGlass, ListChecks, GearSix, CaretRight, MapTrifold, Storefront, FileText, AddressBook, WhatsappLogo, Ranking } from "@phosphor-icons/react";
 
 const ITEMS = [
   { href: "/app", label: "Dashboard", icon: Gauge },
   { href: "/app/google-profile", label: "Google profile", icon: MapPinArea },
   { href: "/app/local-visibility", label: "Local visibility", icon: MapTrifold },
+  { href: "/app/competitors", label: "Competitors", icon: Ranking },
   { href: "/app/citation-audit", label: "Citation Audit", icon: AddressBook },
   { href: "/app/reviews", label: "Reviews", icon: ChatCircleText },
   { href: "/app/review-requests", label: "Review Requests", icon: WhatsappLogo },

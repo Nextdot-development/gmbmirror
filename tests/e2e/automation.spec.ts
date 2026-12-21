@@ -181,7 +181,7 @@ test("monthly report: made on request from stored data, missing data marked, Cla
   const report = page.locator("main ul[aria-label='Report history'] > li").first();
   await expect(report).toContainText("(month to date)");
   await expect(report).toContainText("Summary written by Claude from the facts below.");
-  await expect(report.getByLabel("Competitors")).toContainText("Not available: No competitor comparison was run this month.");
+  await expect(report.getByLabel("Competitors")).toContainText("Not available: No keyword check was run this month.");
   await expect(report.getByLabel("Reviews and replies")).toContainText("Google reviews: 60.");
   await expect(report.getByLabel("Google performance")).toContainText("Profile views:");
   const href = await report.getByRole("link", { name: "Download PDF" }).getAttribute("href");

@@ -246,3 +246,20 @@ export const test = base.extend<{ businessName: string; onboard: boolean; accoun
 });
 
 export { expect };
+
+/** Competitors page: types the keywords and checks the positions. Waits until the results are on screen. */
+export async function checkKeywords(page: Page, keywords: string[]) {
+  await page.goto("/app/competitors");
+  for (const k of keywords) {
+    // A click that lands before the page has hydrated does nothing, so retry.
+    await expect(async () => {
+      await page.getByLabel("Add your own").fill(k);
+      await page.getByRole("button", { name: "Add", exact: true }).click({ timeout: 1000 });
+      await expect(page.getByRole("button", { name: k, exact: true })).toHaveAttribute("aria-pressed", "true", { timeout: 1000 });
+    }).toPass({ timeout: 15_000 });
+  }
+  await page.getByRole("button", { name: "Check my rankings" }).click();
+  await expect(page.getByTestId("keyword-card")).toHaveCount(keywords.length);
+  // Claude's plan follows by itself.
+  await expect(page.getByText(/Claude is working out why/)).toHaveCount(0);
+}

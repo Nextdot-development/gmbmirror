@@ -2,7 +2,7 @@ import "server-only";
 import { db, type Scope } from "./store";
 import { dropExpiredCoordinates } from "./grid";
 import { historyFor, reportsWithoutCompetitorMovement, tagHistory, withoutCompetitorHistory } from "./listing-history";
-import type { AuditRecord, CompetitorSnapshot, GridScan, LatLng, MonthlyReport, PlacesHistory, ScanReading } from "./types";
+import type { AuditRecord, CompetitorSnapshot, GridScan, KeywordPlan, LatLng, MonthlyReport, PlacesHistory, ScanReading } from "./types";
 
 /**
  * Every write to a location's listing history (profile audits, competitor comparisons, grid scans). These checks wait
@@ -23,11 +23,11 @@ export async function recordAudit(scope: Scope, audit: AuditRecord & { placeId: 
 export const recordComparison = (scope: Scope, snapshot: CompetitorSnapshot) =>
   db.updatePlaces(scope, (h) => ({ ...h, competitors: [snapshot, ...(h.competitors ?? [])].slice(0, 20) }));
 
-/** Saves Claude's explanation with the comparison it was written for, if that comparison still exists. */
-export const recordExplanation = (scope: Scope, snap: Pick<CompetitorSnapshot, "at" | "query">, explanation: string) =>
+/** Saves Claude's plan with the keyword check it was written for, if that check still exists. */
+export const recordPlan = (scope: Scope, snap: Pick<CompetitorSnapshot, "at" | "query">, plan: KeywordPlan) =>
   db.updatePlaces(scope, (h) =>
     h.competitors?.some((c) => c.at === snap.at && c.query === snap.query)
-      ? { ...h, competitors: h.competitors.map((c) => (c.at === snap.at && c.query === snap.query ? { ...c, explanation } : c)) }
+      ? { ...h, competitors: h.competitors.map((c) => (c.at === snap.at && c.query === snap.query ? { ...c, plan } : c)) }
       : undefined);
 
 export const recordScan = (scope: Scope, scan: GridScan) =>

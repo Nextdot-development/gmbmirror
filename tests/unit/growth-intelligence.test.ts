@@ -5,7 +5,7 @@ import { checklistRows } from "@/lib/checklist";
 import { analyseCompetitors, metricsForHistory } from "@/lib/competition";
 import { buildGrowth, currentRecommendations, mergeAiRecommendations, parseJsonObject, type GrowthData } from "@/lib/growth";
 import { questionsFor, aiGrowthRecommendations } from "@/lib/ai";
-import { auditVerdicts, categoryQuery, competitors, profileAudit, resetPlacesFallback } from "@/lib/places";
+import { auditVerdicts, keywordRanks, profileAudit, resetPlacesFallback } from "@/lib/places";
 import type { Business, PlacesHistory, VisibilityCheck } from "@/lib/types";
 
 const realFetch = globalThis.fetch;
@@ -28,13 +28,9 @@ const check = (named: number, total: number, at: string): VisibilityCheck =>
 
 /* ---------- categories ---------- */
 
-test("hospitals are hospitals, not clinics, in questions and competitor searches", () => {
+test("hospitals are hospitals, not clinics, in questions", () => {
   const b = biz({ category: "Multi-speciality Hospital" });
   assert.match(questionsFor(b)[0], /best multi-speciality hospitals in Pune/);
-  assert.equal(categoryQuery(b), "multi-speciality hospitals in Pune");
-  assert.equal(categoryQuery(biz({ category: "Eye Hospital" })), "eye hospitals in Pune");
-  assert.equal(categoryQuery(biz({ category: "Pharmacy" })), "pharmacies in Pune");
-  assert.equal(categoryQuery(biz({ category: "Salon", type: "general" })), "salons in Pune");
 });
 
 test("categories saved by older versions still work and show their new name", () => {
@@ -128,7 +124,7 @@ test("issues and evidence come from stored data, with competitor counts as extra
   const v = buildGrowth(data({
     places: {
       profileScores: [{ score: 45, at: "2026-11-18T00:00:00Z", items: { status: 10, rating: 5, reviews: 5, photos: 5, hours: 0, website: 0, phone: 10, category: 5 }, checklist: { hours: "no", website: "no", photos: "no", phone: "partial", primary_category: "yes" } }],
-      competitors: [{ at: "2026-11-18T00:00:00Z", query: "hospitals in Pune", position: null, compared: 10, metrics: [{ metric: "reviews", known: 10, ahead: 9, behind: 1 }, { metric: "website", known: 10, ahead: 8, behind: 0, youHave: false }] }],
+      competitors: [{ at: "2026-11-18T00:00:00Z", query: "your keywords in Pune", position: 2, compared: 10, keywords: [{ phrase: "hospital", position: 2, compared: 9, metrics: [] }, { phrase: "spine surgeon", position: null, compared: 10, metrics: [{ metric: "reviews", known: 10, ahead: 8, behind: 2 }] }], metrics: [{ metric: "reviews", known: 10, ahead: 9, behind: 1 }, { metric: "website", known: 10, ahead: 8, behind: 0, youHave: false }] }],
       scans: [{ id: "s", keyword: "hospital", radiusKm: 3, ranks: [null, 8, 9, 4, 2, 5, null, 12, 15], at: "2026-11-18T00:00:00Z" }],
     },
     checks: [check(1, 4, "2026-11-17T00:00:00Z")],
@@ -141,6 +137,10 @@ test("issues and evidence come from stored data, with competitor counts as extra
   assert.ok(v.candidates.find((c) => c.id === "website")!.evidence.some((e) => e.includes("8 of the 10 businesses compared show a website")));
   assert.ok(v.candidates.find((c) => c.id === "local_rank")!.evidence[0].includes("in the top 3 at 1 of 9 points, not in the results at 2"));
   assert.equal(v.health?.measured, 4);
+  const rank = v.candidates.find((c) => c.id === "competitor_rank")!;
+  assert.equal(rank.title, "Get into the top 10 for “spine surgeon”", "the keyword that needs work, not the one already at #2");
+  assert.deepEqual(rank.evidence, ["Keyword check on 18 Nov 2026: not found for “spine surgeon”.", "In the top 10 for 1 of 2 keywords, top 3 for 1.", "Of the businesses shown for it, 8 of 10 have more reviews."]);
+  assert.equal(v.measures.find((m) => m.key === "competitors")!.value, 50);
   // Sorted by severity, highest first.
   assert.deepEqual([...v.candidates].sort((a, b) => b.severity - a.severity).map((c) => c.id), ids);
 });
@@ -182,11 +182,17 @@ test("recent changes compare like with like and never invent history", () => {
         { id: "b", keyword: "clinic", radiusKm: 3, ranks: Array(9).fill(1), at: "2026-11-15T00:00:00Z" },
         { id: "c", source: "places_new", keyword: "hospital", maxKm: 3, ranks: [9, 9, 9, 9, 1, 9, 9, 9, 9], at: "2026-11-10T00:00:00Z" },
       ],
+      competitors: [
+        { at: "2026-11-19T00:00:00Z", query: "q", position: 4, compared: 9, metrics: [], keywords: [{ phrase: "Hospital", position: 4, compared: 9, metrics: [] }, { phrase: "new one", position: 2, compared: 9, metrics: [] }] },
+        { at: "2026-11-10T00:00:00Z", query: "q", position: null, compared: 9, metrics: [], keywords: [{ phrase: "hospital", position: null, compared: 9, metrics: [] }] },
+      ],
     },
   }));
   const texts = v.changes.map((c) => c.text);
   assert.ok(texts.includes("Profile audit score rose from 55 to 70 / 100"));
   assert.ok(texts.includes("Top 3 for “hospital” at 6 of 9 points, up from 1"));
+  assert.ok(texts.includes("Position for “Hospital”: #4, was not found"));
+  assert.ok(!texts.some((t) => t.includes("new one")), "a keyword checked once has no change");
   assert.deepEqual(buildGrowth(data({ places: { profileScores: [{ score: 70, at: "2026-11-19T00:00:00Z" }] } })).changes, []);
 });
 
@@ -248,7 +254,7 @@ test("the Claude request carries our derived facts only, never Google's own cont
 
 /* ---------- Places: verdicts and analysis come back from a real request shape ---------- */
 
-test("profile audit returns item keys and checklist verdicts; competitors return the gap analysis", async () => {
+test("profile audit returns item keys and checklist verdicts; a keyword check returns positions and counts", async () => {
   process.env.GOOGLE_PLACES_API_KEY = "test-key";
   delete process.env.GOOGLE_PLACES_BASE_URL;
   resetPlacesFallback();
@@ -264,9 +270,8 @@ test("profile audit returns item keys and checklist verdicts; competitors return
   assert.deepEqual(a.items.map((i) => i.key), ["status", "rating", "reviews", "photos", "hours", "website", "phone", "category"]);
   assert.equal(a.checklist.phone, "yes");
   assert.equal(a.checklist.website, "no");
-  const c = await competitors("ChIJme00000001", biz());
-  assert.equal(c.position, null);
-  assert.ok(c.analysis.gaps.includes("You have fewer reviews than 3 of the 3 businesses compared."));
-  assert.ok(c.gaps[0].startsWith("You are not in the top 3"));
-  assert.equal(c.list[0].website, true);
+  const r = await keywordRanks("ChIJme00000001", "Pune", ["hospital"]);
+  assert.deepEqual([r.views[0].position, r.views[0].compared, r.compared], [null, 3, 3]);
+  assert.deepEqual(r.views[0].metrics.find((m) => m.metric === "reviews"), { metric: "reviews", known: 3, ahead: 3, behind: 0 });
+  assert.equal(r.views[0].you.reviews, 12);
 });
