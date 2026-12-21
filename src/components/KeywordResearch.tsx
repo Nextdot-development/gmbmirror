@@ -1,5 +1,5 @@
 "use client";
-import { useState, useTransition } from "react";
+import { useEffect, useState, useSyncExternalStore, useTransition } from "react";
 import { ArrowDown, ArrowUp, Warning, CaretDown, Check, Copy, MagnifyingGlass, Plus, Sparkle, Star } from "@phosphor-icons/react";
 import { checkKeywordsAction, keywordBusinessesAction, keywordIdeasAction, keywordPlanAction } from "@/app/actions";
 import { bandOf, cleanPhrases, closest, DEPTH, gapsOf, MAX_KEYWORDS, norm, rivalsAbove, rivalsOf, sameKey, tally, TOP, type KeywordGroup, type KeywordIdeas } from "@/lib/keywords";
@@ -24,12 +24,28 @@ const LOOK = {
   missing: { box: "border-[#fecdca] bg-bad-soft text-bad", label: "Not found" },
 } as const;
 
+const noChange = () => () => {};
 const Alert = ({ children }: { children: React.ReactNode }) => <p role="alert" className="field-error">{children}</p>;
 
+/**
+ * The lists read from Google in this browser tab, so going to another page and back does not pay for the same search again.
+ * In memory only, as if the page had stayed open: never written to storage or our server, gone on reload and after 15 minutes.
+ * The time each list was read is always shown with it.
+ */
+const KEEP_MS = 15 * 60_000;
+const recent = new Map<string, KeywordView>();
+const recall = (key: string) => { const v = recent.get(key); if (v && Date.now() - Date.parse(v.readAt) < KEEP_MS) return v; recent.delete(key); };
+const remember = (key: string, v: KeywordView) => { if (recent.size > 40) recent.clear(); recent.set(key, v); };
+const clock = (iso: string) => new Date(iso).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
+
 /** Keyword competitor research: choose the searches, see the position in each, and Claude's plan. */
-export function KeywordResearch({ loc, city, saved, results, failed, repeated, at, plan, ai }: { loc: string; city: string; saved: string[]; results: Result[]; failed: string[]; repeated?: number; at?: string; plan?: KeywordPlan; ai: boolean }) {
+export function KeywordResearch({ loc, placeId, city, saved, results, failed, repeated, at, plan, ai }: { loc: string; placeId: string; city: string; saved: string[]; results: Result[]; failed: string[]; repeated?: number; at?: string; plan?: KeywordPlan; ai: boolean }) {
   // Business names and ratings are Google content: kept in this page view only.
-  const [views, setViews] = useState<KeywordView[]>([]);
+  // `at` is the exact moment of the saved check, so a list is only ever shown with the check, listing and account it belongs to.
+  const keyOf = (phrase: string) => `${loc}|${placeId}|${at}|${norm(phrase)}`;
+  const [fresh, setViews] = useState<KeywordView[]>([]);
+  const views = useSyncExternalStore(noChange, () => true, () => false) ? results.flatMap((x) => fresh.find((v) => norm(v.phrase) === norm(x.phrase)) ?? recall(keyOf(x.phrase)) ?? []) : [];
+  useEffect(() => { if (at) for (const v of fresh) remember(`${loc}|${placeId}|${at}|${norm(v.phrase)}`, v); }, [fresh, at, loc, placeId]);
   const [error, setError] = useState(""), [planError, setPlanError] = useState("");
   const [checking, startCheck] = useTransition(), [planning, startPlan] = useTransition();
   const [editing, setEditing] = useState(false);
@@ -82,7 +98,7 @@ export function KeywordResearch({ loc, city, saved, results, failed, repeated, a
         <p className="body-6 mt-1 text-muted">Open one to see who is shown above you and what to do.</p>
         <ul className="mt-4 flex flex-col gap-3">
           {results.map((r) => (
-            <KeywordCard key={r.phrase} loc={loc} r={r} city={city} when={when} best={r.phrase === best} advice={plan?.keywords.find((k) => norm(k.phrase) === norm(r.phrase))} checked={views.find((v) => norm(v.phrase) === norm(r.phrase))} />
+            <KeywordCard key={r.phrase} loc={loc} r={r} city={city} when={when} best={r.phrase === best} onRead={(v) => { remember(keyOf(r.phrase), v); setViews((all) => [...all.filter((x) => norm(x.phrase) !== norm(v.phrase)), v]); }} advice={plan?.keywords.find((k) => norm(k.phrase) === norm(r.phrase))} checked={views.find((v) => norm(v.phrase) === norm(r.phrase))} />
           ))}
           {unchecked.map((p) => {
             const lostOne = lost.includes(p);
@@ -211,19 +227,18 @@ function Change({ now, before }: { now: number | null; before?: number | null })
   return <span className={`caption-1 inline-flex items-center gap-1 ${up ? "text-ok" : "text-bad"}`}>{up ? <ArrowUp size={14} weight="bold" aria-hidden /> : <ArrowDown size={14} weight="bold" aria-hidden />}{up ? "Up" : "Down"}, {was}</span>;
 }
 
-function KeywordCard({ loc, r, city, when, best, advice, checked }: { loc: string; r: Result; city: string; when: string; best: boolean; advice?: Advice; checked?: KeywordView }) {
-  const [loaded, setLoaded] = useState<KeywordView>();
+function KeywordCard({ loc, r, city, when, best, onRead, advice, checked: view }: { loc: string; r: Result; city: string; when: string; best: boolean; onRead: (v: KeywordView) => void; advice?: Advice; checked?: KeywordView }) {
   const [error, setError] = useState(""), [show, setShow] = useState(false);
   const [busy, start] = useTransition();
-  const view = checked ?? loaded, look = LOOK[bandOf(r.position)], rivals = rivalsOf(r), gaps = gapsOf(rivals.metrics).slice(0, 3), returned = r.returned ?? DEPTH;
-  const inTop = r.position !== null && r.position <= TOP, above = view ? rivalsAbove(view).slice(0, 3).map((p) => p.name) : [];
+  const look = LOOK[bandOf(r.position)], rivals = rivalsOf(r), gaps = gapsOf(rivals.metrics).slice(0, 3), returned = r.returned ?? DEPTH;
+  const inTop = r.position !== null && r.position <= TOP, moved = Boolean(view && view.position !== r.position), above = view && !moved ? rivalsAbove(view).slice(0, 3).map((p) => p.name) : [];
   const reveal = () => {
     if (view) return setShow(!show);
     start(async () => {
       setError("");
       try {
         const res = await keywordBusinessesAction(loc, r.phrase);
-        if (res.view) { setLoaded(res.view); setShow(true); } else setError(res.error ?? "The businesses could not be loaded.");
+        if (res.view) { onRead(res.view); setShow(true); } else setError(res.error ?? "The businesses could not be loaded.");
       } catch { setError("The connection was lost. Try again."); }
     });
   };
@@ -265,6 +280,8 @@ function KeywordCard({ loc, r, city, when, best, advice, checked }: { loc: strin
             {error ? <Alert>{error}</Alert> : null}
           </div>
           <p className="caption-2 text-muted">{returned} results returned in {city}, {when}</p>
+          {view ? null : <p className="caption-2 text-muted">Opening the list asks Google again and uses 1 of your daily searches. Names are not saved.</p>}
+          {view && show ? <p className="caption-2 text-muted" data-testid="read-at">List read from Google at {clock(view.readAt)}.{moved ? ` In it you are ${view.position ? `#${view.position}` : "not found"}; results have changed since the check above. Press Check again to update.` : ""}</p> : null}
           {view && show ? <TopTen view={view} city={city} /> : null}
         </div>
       </details>

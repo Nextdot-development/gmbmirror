@@ -5,7 +5,7 @@ import { test as base, expect, type Locator, type Page } from "@playwright/test"
 
 /** The test server's own data folder (inside the temporary copy, never the project's .data). */
 export const DATA_DIR = path.join(process.env.E2E_DIR!, ".data");
-const MOCK = `http://127.0.0.1:${process.env.E2E_MOCK_PORT}`;
+export const MOCK = `http://127.0.0.1:${process.env.E2E_MOCK_PORT}`;
 export const PARTIAL_URL = `http://localhost:${process.env.E2E_PARTIAL_PORT}`;
 /** Test server set up as if reached directly, with no trusted proxy (TRUSTED_PROXY_HOPS=0). */
 export const DIRECT_URL = `http://localhost:${process.env.E2E_DIRECT_PORT}`;

@@ -436,6 +436,8 @@ const OWN_FIELDS = "id,displayName,rating,userRatingCount,photos,primaryType,pri
 
 /** One keyword as the page shows it right after a check. The businesses are Google content: for this view only, never stored. */
 export type KeywordView = KeywordResult & {
+  /** When Google was asked. */
+  readAt: string;
   /** The first 10 results, in Google's order. The owner is among them when in the top 10. */
   list: PlaceSummary[];
   you: PlaceSummary;
@@ -479,7 +481,7 @@ export async function keywordRanks(placeId: string, city: string, phrases: strin
     for (const p of typed) count.set(p.primaryType!, (count.get(p.primaryType!) ?? 0) + 1);
     const common = [...count].sort((x, y) => y[1] - x[1])[0];
     return [{
-      phrase, position: at >= 0 ? at + 1 : null, compared: others.length,
+      readAt: new Date().toISOString(), phrase, position: at >= 0 ? at + 1 : null, compared: others.length,
       metrics: metricsForHistory(analyseCompetitors(comparable(mine), others.map(comparable))), returned: raw.length,
       // Only the businesses shown above the owner say something about why the owner is not higher.
       ...(at > 0 && at < TOP ? { above: metricsForHistory(analyseCompetitors(comparable(mine), raw.slice(0, at).map(comparable))) } : {}),

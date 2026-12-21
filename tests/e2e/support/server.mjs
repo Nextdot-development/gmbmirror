@@ -145,6 +145,8 @@ let placesMode = freshPlaces();
 let gridSearches = [];
 /** Text searches the business finder made, for tests to read with GET /places-finds. */
 let finds = [];
+/** Keyword searches received (each is paid for at Google), for GET /places-keywords. */
+let keywordSearches = [];
 const photos = (n) => Array.from({ length: n }, (_, i) => ({ name: `photo-${i}` }));
 function fixture(id) {
   if (id === HOSPITAL)
@@ -231,6 +233,7 @@ function placesApi(req, res, u, body) {
       const r = findResults(String(j.textQuery));
       return send(r.status, r.body);
     }
+    keywordSearches.push(String(j.textQuery));
     // Keyword checks: a search that fails, one where Google's quota is used up, and one with only two results.
     if (/outage/i.test(j.textQuery)) return send(503, { error: { code: 503, status: "UNAVAILABLE", message: "The service is unavailable." } });
     if (/quota/i.test(j.textQuery)) return send(429, GOOGLE_429);
@@ -465,6 +468,7 @@ http
     if (u.pathname === "/emails") return res.end(JSON.stringify(emails));
     if (u.pathname === "/places-grid") return res.end(JSON.stringify(gridSearches));
     if (u.pathname === "/places-names") return res.end(JSON.stringify(nameReads));
+    if (u.pathname === "/places-keywords") return res.end(JSON.stringify(keywordSearches));
     if (u.pathname === "/places-finds") return res.end(JSON.stringify(finds));
     if (u.pathname === "/gbp-calls") return res.end(JSON.stringify({ calls: gbp.calls, refreshes: gbp.refreshes, revoked: gbp.revoked, posts: gbp.posts, replies: gbp.replies }));
     if (u.pathname === "/gbp-mode") {
@@ -483,6 +487,7 @@ http
       if (u.searchParams.has("reset")) {
         placesMode = freshPlaces();
         finds = [];
+        keywordSearches = [];
         gridSearches = [];
         nameReads = [];
       }

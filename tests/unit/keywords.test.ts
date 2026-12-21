@@ -2,7 +2,7 @@ import { afterEach, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { bandOf, cleanPhrases, closest, currentResults, evidenceOf, gapsOf, MAX_KEYWORDS, rivalsOf, sameKey, searchFor, tally } from "@/lib/keywords";
 import { checkIdeas, checkPlan, researchFacts } from "@/lib/keyword-plan";
-import { suggestKeywords } from "@/lib/ai";
+import { planKeywords, suggestKeywords } from "@/lib/ai";
 import { keywordRanks, resetPlacesFallback } from "@/lib/places";
 import type { Business, KeywordResult } from "@/lib/types";
 
@@ -121,4 +121,52 @@ test("a service in other words is not reported as missing", () => {
   assert.equal(missing("spine surgeon", ["Spinal care"]), false);
   assert.equal(missing("spine surgeon", ["Knee surgery"]), true, "surgeon alone does not name the speciality");
   assert.equal(missing("slip disc treatment", ["Neurosurgery"]), true);
+});
+
+/* ---------- Claude failing ---------- */
+
+const facts = () => researchFacts(biz(), "clinic", [result("spine surgeon", null), result("neurosurgeon", 4)]);
+const reply = (text: string, stop = "end_turn") => new Response(JSON.stringify({ content: text ? [{ type: "text", text }] : [], stop_reason: stop }), { status: 200 });
+function claudeAnswers(...answers: (() => Response | Error)[]) {
+  const sent: any[] = [];
+  process.env.ANTHROPIC_API_KEY = "sk-secret-value";
+  process.env.AI_RETRY_DELAY_MS = "1";
+  globalThis.fetch = (async (_: string, init?: RequestInit) => {
+    sent.push(JSON.parse(String(init?.body)));
+    const a = answers[Math.min(sent.length, answers.length) - 1]();
+    if (a instanceof Error) throw a;
+    return a;
+  }) as typeof fetch;
+  return sent;
+}
+const status = (n: number) => () => new Response(JSON.stringify({ error: { message: "sk-secret-value refused" } }), { status: n });
+
+test("Claude failing: a clear message, at most one retry, and never the key", async () => {
+  const timeout = () => Object.assign(new Error("timed out"), { name: "TimeoutError" });
+  for (const [name, answer, message, requests] of [
+    ["rate limit", status(429), /rate limiting/, 2],
+    ["server error", status(529), /having problems \(529\)/, 2],
+    ["wrong key", status(401), /rejected the API key/, 1],
+    ["timeout", timeout, /did not answer within/, 1],
+    ["not JSON", () => reply("I cannot do that."), /did not pass our checks/, 1],
+    ["wrong shape", () => reply('{"headline":5}'), /did not pass our checks/, 1],
+    ["cut off", () => reply('{"headline":"x', "max_tokens"), /cut off/, 1],
+    ["refusal", () => reply("", "refusal"), /declined/, 1],
+    ["not even HTTP JSON", () => new Response("<html>", { status: 200 }), /could not be read/, 1],
+  ] as const) {
+    const sent = claudeAnswers(answer);
+    await assert.rejects(planKeywords(biz(), facts()), (e: Error) => { assert.match(e.message, message, name); assert.doesNotMatch(e.message, /sk-secret/); return true; });
+    assert.equal(sent.length, requests, name);
+  }
+});
+
+test("a short rate limit is waited out once and the plan still arrives", async () => {
+  claudeAnswers(status(429), () => reply(JSON.stringify(good)));
+  assert.equal((await planKeywords(biz(), facts())).actions.length, 1);
+});
+
+test("when web tools are not allowed for the account, suggestions use the saved details", async () => {
+  const sent = claudeAnswers(status(400), () => reply('{"about":"A neurosurgeon.","keywords":[{"phrase":"spine surgeon","group":"speciality","why":"In your services."}]}'));
+  assert.equal((await suggestKeywords(biz())).ideas.length, 1);
+  assert.deepEqual(sent.map((s) => Boolean(s.tools)), [true, false]);
 });

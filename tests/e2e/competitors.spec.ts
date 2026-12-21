@@ -1,4 +1,4 @@
-import { aiCalls, checkKeywords, expect, mockAI, PLACE, placesMode, readData, setGoogleListing, sideways, submit, test, writeData } from "./support/fixtures";
+import { aiCalls, MOCK, checkKeywords, expect, mockAI, PLACE, placesMode, readData, setGoogleListing, sideways, submit, test, writeData } from "./support/fixtures";
 
 // Keyword competitor research: Claude's suggestions, the position in each search, who is shown, and the plan.
 // Google Places is the test server's stand-in; Claude is the mock.
@@ -115,6 +115,56 @@ test("a failed search is never shown as a poor position, and few results are sai
   expect(account.data().places.competitors[0].failed).toEqual(["outage clinic"]);
 });
 
+test("the top 10 is paid for once: reopening it, or coming back to the page, asks Google nothing new", async ({ page, account }) => {
+  expect(account.id).toBeTruthy();
+  await setGoogleListing(page, PLACE.hospital);
+  await checkKeywords(page, ["hospital"]);
+  const paid = async (): Promise<string[]> => (await fetch(`${MOCK}/places-keywords`)).json();
+  const card = page.getByTestId("keyword-card"), list = page.getByRole("list", { name: "Top 10 for hospital in Bhubaneswar" });
+  expect(await paid()).toEqual(["hospital in Bhubaneswar"]);
+  await card.locator("summary").click();
+  for (let i = 0; i < 2; i++) {
+    await card.getByRole("button", { name: "See the top 10" }).click();
+    await expect(list).toBeVisible();
+    await expect(card.getByTestId("read-at")).toContainText(/List read from Google at \d+:\d\d/);
+    await card.getByRole("button", { name: "Hide the top 10" }).click();
+  }
+  await page.getByRole("link", { name: "Reports", exact: true }).click();
+  await expect(page.locator("main h1")).toHaveText("Monthly reports");
+  await page.getByRole("link", { name: "Competitors", exact: true }).click();
+  await card.locator("summary").click();
+  await card.getByRole("button", { name: "See the top 10" }).click();
+  await expect(list).toBeVisible();
+  expect(await paid()).toHaveLength(1);
+  // Nothing of it is written to the browser's storage, so a reload has to ask again, and says so first.
+  expect(await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }))).not.toContain("competitor");
+  await page.reload();
+  await card.locator("summary").click();
+  await expect(card).toContainText("uses 1 of your daily searches");
+  expect(await paid()).toHaveLength(1);
+  await submit(page, card.getByRole("button", { name: "See the top 10" }));
+  await expect(list).toBeVisible();
+  expect(await paid()).toHaveLength(2);
+});
+
+test("no API key or prompt reaches the browser, in pages, scripts or answers", async ({ page, account }) => {
+  expect(account.id).toBeTruthy();
+  const bodies: Promise<string>[] = [];
+  page.on("response", (r) => { if (r.url().includes("localhost")) bodies.push(r.text().catch(() => "")); });
+  await setGoogleListing(page, PLACE.hospital);
+  await mockAI("500");
+  await page.goto("/app/competitors");
+  await submit(page, "Find my keywords");
+  await expect(page.locator("main").getByRole("alert")).toContainText("Claude is having problems");
+  await mockAI("named");
+  await submit(page, "Find my keywords");
+  await page.getByRole("button", { name: "Check my rankings" }).click();
+  await expect(page.getByRole("heading", { name: "Do this first" })).toBeVisible();
+  const all = (await Promise.all(bodies)).join("\n");
+  expect(all.length).toBeGreaterThan(50_000);
+  for (const secret of ["e2e-test-key", "e2e-places-key", "e2e-fake-client-secret", "e2e-cron-secret", "You choose the Google searches", "You advise a small business owner"]) expect(all.includes(secret), secret).toBe(false);
+});
+
 test("Google's limit reached: says so and saves no result", async ({ page, account }) => {
   await setGoogleListing(page, PLACE.hospital);
   await page.goto("/app/competitors");
@@ -126,6 +176,7 @@ test("Google's limit reached: says so and saves no result", async ({ page, accou
   await expect(page.locator("main").getByRole("alert")).toBeVisible();
   await expect(page.getByTestId("keyword-card")).toHaveCount(0);
   expect(account.data().places?.competitors ?? []).toEqual([]);
+  await page.waitForTimeout(1500); // the app pauses Google requests for everyone after a quota answer (1 second here)
 });
 
 test("a page left open after switching to another business never changes that business", async ({ page, account }) => {
