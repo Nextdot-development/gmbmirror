@@ -54,10 +54,10 @@ export function withoutCompetitorHistory(h: PlacesHistory): PlacesHistory {
   const competitors = h.competitors?.map((c): CompetitorSnapshot => {
     const key = `${c.placeId ?? ""}|${c.query}`, latest = !seen.has(key);
     seen.add(key);
-    if (latest || (!c.metrics.length && !c.explanation && !c.plan && !c.keywords?.some((k) => k.metrics.length || k.category))) return c;
+    if (latest || (!c.metrics.length && !c.explanation && !c.plan && !c.keywords?.some((k) => k.metrics.length || k.category || k.above) && c.repeated === undefined)) return c;
     changed = true;
-    const { explanation: _, plan: _p, ...rest } = c;
-    return { ...rest, metrics: [], ...(c.keywords ? { keywords: c.keywords.map(({ phrase, position, compared }) => ({ phrase, position, compared, metrics: [] })) } : {}) };
+    const { explanation: _, plan: _p, repeated: _r, ...rest } = c;
+    return { ...rest, metrics: [], ...(c.keywords ? { keywords: c.keywords.map(({ phrase, position, compared, returned }) => ({ phrase, position, compared, metrics: [], ...(returned === undefined ? {} : { returned }) })) } : {}) };
   });
   return changed ? { ...h, scans, ...(competitors ? { competitors } : {}) } : h;
 }

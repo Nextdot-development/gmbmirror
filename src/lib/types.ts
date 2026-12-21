@@ -234,19 +234,28 @@ export type CompetitorSnapshot = {
   explanation?: string;
   /** Keyword research: the owner's position in the search for each keyword. The counts are kept for the latest check only. */
   keywords?: KeywordResult[];
+  /** Keywords Google did not answer in this check. Nothing is known about them: never "not found". */
+  failed?: string[];
+  /** How many businesses are above the owner for two or more of the keywords. A count only. */
+  repeated?: number;
   plan?: KeywordPlan;
 };
 
 /** One keyword: the owner's position (null: not in the results) and counts against the first 10 businesses. */
 export type KeywordResult = {
   phrase: string; position: number | null; compared: number; metrics: CompetitorMetric[];
+  /** How many results Google returned (at most 20). */
+  returned?: number;
+  /** The same counts against only the businesses above the owner in the first 10. Missing when that is all of them. */
+  above?: CompetitorMetric[];
   /** How many of them Google files under the same main category as the owner. */
   category?: { same: number; of: number };
 };
 /** Claude's plan for these results, checked against them (see keywords.ts). */
 export type KeywordPlan = {
   at: string; headline: string; summary: string;
-  actions: { title: string; detail: string }[];
+  /** `evidence`: sentences written by our code from the counts, chosen by Claude. */
+  actions: { title: string; detail: string; why: string; keyword: string; evidence: string[] }[];
   /** `service`: text to paste in the Services section of the Google profile. */
   keywords: { phrase: string; why: string; next: string; service?: { name: string; description: string } }[];
 };

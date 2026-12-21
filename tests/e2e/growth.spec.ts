@@ -141,7 +141,8 @@ test("salon: owner-vs-Google conflict, competitor gaps, unusable Claude answer, 
 
   await checkKeywords(page, ["beauty salon"]);
   const card = page.getByTestId("keyword-card");
-  await expect(card).toContainText("Not found");
+  await expect(card).toContainText("Not found in the 10 results Google returned");
+  await card.locator("summary").click();
   await expect(card).toContainText("10 of 10 have more reviews");
   await expect(card).toContainText("10 of 10 have more photos");
 

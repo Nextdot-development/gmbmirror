@@ -1,4 +1,4 @@
-import { aiCalls, checkKeywords, expect, mockAI, PLACE, placesMode, setGoogleListing, sideways, submit, test } from "./support/fixtures";
+import { aiCalls, checkKeywords, expect, mockAI, PLACE, placesMode, readData, setGoogleListing, sideways, submit, test, writeData } from "./support/fixtures";
 
 // Keyword competitor research: Claude's suggestions, the position in each search, who is shown, and the plan.
 // Google Places is the test server's stand-in; Claude is the mock.
@@ -11,24 +11,33 @@ test("from suggestions to a plan: keywords chosen, positions counted, businesses
   await expect(page.getByRole("button", { name: "Check my rankings" })).toBeDisabled();
   await submit(page, "Find my keywords");
   await expect(page.locator("main")).toContainText("Mock Claude: a multi-speciality hospital with a heart department.");
-  // Wording medical advertising rules do not allow is left out; the first five are ticked.
-  await expect(page.getByRole("button", { name: "best hospital" })).toHaveCount(0);
+  // Repeats and cure claims are left out, each suggestion says why, and the first five are ticked.
+  await expect(page.getByRole("button", { name: "miracle cure hospital" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "multi speciality hospitals", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "hospital", exact: true })).toContainText("Something you offer.");
   await expect(page.getByText("5 of 8 chosen")).toBeVisible();
   expect(account.data().business.keywords ?? []).toEqual([]);
-  for (const off of ["multi speciality hospital", "spine surgeon", "Children hospital"]) await page.getByRole("button", { name: off, exact: true }).click();
+  for (const off of ["multi speciality hospital", "best hospital", "spine surgeon"]) await page.getByRole("button", { name: off, exact: true }).click();
   await page.getByRole("button", { name: "Check my rankings" }).click();
 
   await expect(page.getByRole("heading", { name: "Mock Claude: strong as a hospital, unseen as a specialist" })).toBeVisible();
-  await expect(page.getByTestId("keyword-tally")).toHaveText(/1\s*Top 3|Top 3\s*1/);
+  await expect(page.getByTestId("keyword-tally")).toHaveText(/Keywords checked2Top 31Position 4 to 100Outside top 101/);
   const cards = page.getByTestId("keyword-card"), heart = cards.nth(1);
   await expect(cards).toHaveCount(2);
   await expect(cards.first()).toContainText("Position 3");
-  await expect(heart).toContainText("Not found");
+  await expect(heart).toContainText("Not found in the 10 results Google returned");
+  await heart.locator("summary").click();
   await expect(heart).toContainText("Mock step for heart specialist");
   await expect(heart).toContainText("Heart consultation");
   // A promise in Claude's answer never reaches the page.
-  await expect(page.locator("main")).not.toContainText("Promise results");
+  const action = page.getByTestId("plan-action");
+  await expect(action).toHaveCount(1); // the promise, the ranking claim and the one without evidence are left out
+  await expect(action).toContainText("heart specialist");
+  await expect(action).toContainText("Not in the 10 results Google returned for “heart specialist”.");
 
+  await expect(cards.first()).toContainText("2 businesses are above you: Hosp competitor 1, Hosp competitor 2.");
+  await expect(heart).toContainText("First are Clinic competitor 1"); // another keyword, other businesses
+  await expect(heart).toContainText("Google shows too little about them to compare.");
   // Who is shown: at once after a check, with the owner marked.
   await cards.first().locator("summary").click();
   await cards.first().getByRole("button", { name: "See the top 10" }).click();
@@ -49,6 +58,7 @@ test("from suggestions to a plan: keywords chosen, positions counted, businesses
   // After a reload the plan is still there, and the businesses are read again only when asked for.
   await page.reload();
   await expect(page.getByRole("heading", { name: "Do this first" })).toBeVisible();
+  await cards.nth(1).locator("summary").click();
   await submit(page, cards.nth(1).getByRole("button", { name: "See the top 10" }));
   await expect(page.getByRole("list", { name: "Top 10 for heart specialist in Bhubaneswar" }).locator("li")).toHaveCount(11);
 });
@@ -66,7 +76,7 @@ test("Claude failing or answering badly never blocks the rankings", async ({ pag
   await mockAI("named");
   await submit(page, "Write my plan");
   await expect(page.getByRole("heading", { name: "Do this first" })).toBeVisible();
-  expect(account.data().places.competitors[0].plan.actions).toHaveLength(2);
+  expect(account.data().places.competitors[0].plan.actions).toHaveLength(1);
 });
 
 test("keywords can be changed later, and a removed one leaves the page", async ({ page, account }) => {
@@ -85,6 +95,54 @@ test("without a Google listing the page says what to do first", async ({ page, a
   expect(account.data().business.keywords ?? []).toEqual([]);
 });
 
+test("a failed search is never shown as a poor position, and few results are said to be few", async ({ page, account }) => {
+  await setGoogleListing(page, PLACE.hospital);
+  await page.goto("/app/competitors");
+  for (const k of ["hospital", "outage clinic", "rare surgery"]) {
+    await expect(async () => {
+      await page.getByLabel("Add your own").fill(k);
+      await page.getByRole("button", { name: "Add", exact: true }).click({ timeout: 1000 });
+    }).toPass();
+  }
+  await page.getByRole("button", { name: "Check my rankings" }).click();
+  for (const round of ["live", "after a reload"]) {
+    await expect(page.getByTestId("incomplete"), round).toContainText("Google did not answer for 1 of 3 keywords");
+    await expect(page.getByTestId("keyword-failed")).toContainText("Search failed. This says nothing about your position.");
+    await expect(page.getByTestId("keyword-tally")).toHaveText(/Keywords checked2Top 31Position 4 to 100Outside top 101/);
+    await expect(page.getByTestId("keyword-card").nth(1)).toContainText("Not found in the 2 results Google returned");
+    if (round === "live") { await expect(page.getByRole("heading", { name: "Do this first" })).toBeVisible(); await page.reload(); }
+  }
+  expect(account.data().places.competitors[0].failed).toEqual(["outage clinic"]);
+});
+
+test("Google's limit reached: says so and saves no result", async ({ page, account }) => {
+  await setGoogleListing(page, PLACE.hospital);
+  await page.goto("/app/competitors");
+  await expect(async () => {
+    await page.getByLabel("Add your own").fill("quota clinic");
+    await page.getByRole("button", { name: "Add", exact: true }).click({ timeout: 1000 });
+  }).toPass();
+  await page.getByRole("button", { name: "Check my rankings" }).click();
+  await expect(page.locator("main").getByRole("alert")).toBeVisible();
+  await expect(page.getByTestId("keyword-card")).toHaveCount(0);
+  expect(account.data().places?.competitors ?? []).toEqual([]);
+});
+
+test("a page left open after switching to another business never changes that business", async ({ page, account }) => {
+  await setGoogleListing(page, PLACE.hospital);
+  await checkKeywords(page, ["hospital"]);
+  const d = readData(), mine = d[account.id];
+  mine.locations = { ids: ["main", "second1"], active: "second1" };
+  mine["loc:second1:business"] = { ...mine.business, name: "Second Clinic", placeId: PLACE.salon, keywords: ["second keyword"] };
+  writeData(d);
+  await page.getByRole("button", { name: "Check again" }).click();
+  await expect(page.locator("main").getByRole("alert")).toContainText("You switched to another business");
+  expect(account.data()["loc:second1:business"].keywords).toEqual(["second keyword"]);
+  expect(account.data()["loc:second1:places"]).toBeUndefined();
+  await page.goto("/app/competitors");
+  await expect(page.getByTestId("keyword-card")).toHaveCount(0); // the first business's results stay with it
+});
+
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   test("suggestions, results and the list of businesses fit the screen", async ({ page, account }, info) => {
@@ -96,7 +154,8 @@ test.describe("on a phone", () => {
     await page.screenshot({ path: info.outputPath("pick.png"), fullPage: true });
     await page.getByRole("button", { name: "Check my rankings" }).click();
     await expect(page.getByRole("heading", { name: "Do this first" })).toBeVisible();
-    await page.getByRole("button", { name: "See the top 10" }).first().click();
+    await page.getByTestId("keyword-card").nth(3).locator("summary").click();
+    await page.getByRole("button", { name: "See the top 10" }).click();
     expect(await sideways(page)).toBeLessThanOrEqual(0);
     await page.screenshot({ path: info.outputPath("results.png"), fullPage: true });
     expect(account.data().business.keywords).toHaveLength(5);

@@ -29,7 +29,7 @@ export default async function CompetitorsPage() {
         <p className="card body-6">First tell us which Google listing is yours: <Link href="/app/settings" className="underline">add your Google Place ID in Settings</Link> (use Find on Google).</p>
       ) : (
         <KeywordResearch key={`${scope.loc}:${b.placeId}`} loc={scope.loc} city={b.location} saved={phrases} ai={env.anthropicConfigured()}
-          results={results.map((r) => ({ ...r, before: positionBefore(older, r.phrase) }))} at={results.length ? snap?.at : undefined} plan={results.length ? snap?.plan : undefined} />
+          results={results.map((r) => ({ ...r, before: positionBefore(older, r.phrase) }))} failed={snap?.failed ?? []} repeated={snap?.repeated} at={results.length ? snap?.at : undefined} plan={results.length ? snap?.plan : undefined} />
       )}
     </div>
   );

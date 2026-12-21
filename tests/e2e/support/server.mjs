@@ -231,6 +231,10 @@ function placesApi(req, res, u, body) {
       const r = findResults(String(j.textQuery));
       return send(r.status, r.body);
     }
+    // Keyword checks: a search that fails, one where Google's quota is used up, and one with only two results.
+    if (/outage/i.test(j.textQuery)) return send(503, { error: { code: 503, status: "UNAVAILABLE", message: "The service is unavailable." } });
+    if (/quota/i.test(j.textQuery)) return send(429, GOOGLE_429);
+    if (/rare/i.test(j.textQuery)) return send(200, { places: competitorsFor("salon").slice(0, 2) });
     return send(200, { places: competitorsFor(String(j.textQuery)).slice(0, j.pageSize ?? 10) });
   }
   const m = u.pathname.match(/^\/v1\/places\/(.+)$/);
@@ -515,7 +519,7 @@ http
       // Keyword research: suggestions (with a web tool or none), then the plan for the results.
       if (system.startsWith("You choose the Google searches")) return text(mode === "keywords-bad" ? "Sorry, no list." : `I looked at the website. ${JSON.stringify({
         about: "Mock Claude: a multi-speciality hospital with a heart department.",
-        keywords: [["hospital", "main"], ["multi speciality hospital", "main"], ["best hospital", "main"], ["heart specialist", "speciality"], ["spine surgeon", "speciality"], ["Children hospital", "speciality"], ["knee pain treatment", "need"], ["health check up", "need"]]
+        keywords: [["hospital", "main"], ["multi speciality hospital", "main"], ["multi speciality hospitals", "main"], ["best hospital", "local"], ["miracle cure hospital", "need"], ["heart specialist", "speciality"], ["spine surgeon", "speciality"], ["Children hospital", "speciality"], ["knee pain treatment", "need"], ["health check up", "need"]]
           .map(([phrase, group]) => ({ phrase, group, why: "Something you offer." })),
       })}`);
       if (system.startsWith("You advise a small business owner in India, who is not technical, on being found")) {
@@ -523,9 +527,14 @@ http
         return text(mode === "plan-bad" ? '{"headline":"You are 77 places behind","summary":"A figure of 77 that was never in the facts, so it must be refused.","actions":[{"title":"Do something","detail":"A detail that is long enough."}],"keywords":[]}' : JSON.stringify({
           headline: "Mock Claude: strong as a hospital, unseen as a specialist",
           summary: "People who search for a hospital find you. People who search for a specialist may not, because your profile does not name one.",
-          actions: [{ title: "List your heart service", detail: "Add it in the Services section of your Google profile, with a short description." }, { title: "Promise results", detail: "Say that a top position is guaranteed for everyone." }, { title: "Give it its own page", detail: "Write one page on your website about this service and name your city." }],
+          actions: ((last) => [
+            { title: "List your heart service", detail: "Add it in the Services section of your Google profile, with a short description.", why: "People who search for this may not see that you offer it.", keyword: last.phrase, evidence: [last.evidence[0].id, "k99.invented"] },
+            { title: "Promise results", detail: "Say that a top position is guaranteed for everyone.", why: "It sounds good to people.", keyword: last.phrase, evidence: [last.evidence[0].id] },
+            { title: "Collect more reviews", detail: "Ask every patient for a review after the visit.", why: "More reviews will improve your ranking.", keyword: last.phrase, evidence: [last.evidence[0].id] },
+            { title: "Act without evidence", detail: "This action points to nothing that was measured.", why: "There is no reason given.", keyword: last.phrase, evidence: ["k99.invented"] },
+          ])(facts.keywords.at(-1)),
           keywords: facts.keywords.map((k) => ({ phrase: k.phrase, why: `Mock reason for ${k.phrase}: your listed services may not mention it.`, next: `Mock step for ${k.phrase}: add it as a service.`,
-            ...(typeof k.yourPosition === "number" ? {} : { service: { name: "Heart consultation", description: "Consultation with a heart specialist, including a check-up and a clear explanation of your reports." } }) })),
+            ...(k.evidence[0].text.startsWith("Position") ? {} : { service: { name: "Heart consultation", description: "Consultation with a heart specialist, including a check-up and a clear explanation of your reports." } }) })),
         }));
       }
       if (j.tools?.[0]?.name === "web_search") return mode === `search-fail:${j.tools[0].allowed_domains[0]}` ? send(529, { error: { type: "overloaded_error" } }) : setTimeout(() => send(200, searchAnswer(j)), 300);

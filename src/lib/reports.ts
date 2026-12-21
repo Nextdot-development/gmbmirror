@@ -86,7 +86,8 @@ export async function buildMonthlyReport(scope: Scope, month: string, trigger: "
   if (comp?.keywords?.length) {
     const behind = comp.metrics.filter((m) => m.known && m.ahead > m.known / 2).map((m) => m.metric), t = tally(comp.keywords);
     sections.push({ title: "Competitors", available: true, lines: [`In the top 10 for ${t.top10} of ${t.total} keywords, top 3 for ${t.top3}.`,
-      ...comp.keywords.map((k) => `"${k.phrase}": ${k.position ? `position ${k.position}` : "not found"}.`),
+      ...comp.keywords.map((k) => `"${k.phrase}": ${k.position ? `position ${k.position}` : `not in the ${k.returned ?? 20} results returned`}.`),
+      ...(comp.failed ?? []).map((p) => `"${p}": not checked, Google did not answer.`),
       // Counts are kept for the latest check only.
       ...(!comp.metrics.length ? [] : [behind.length ? `Most businesses shown for these keywords are ahead on: ${behind.join(", ")}.` : "You are level with or ahead of most businesses shown for these keywords on every measure compared."])],
       reason: "Positions in Google Places results for your city. They are estimates, not Google Maps rankings." });

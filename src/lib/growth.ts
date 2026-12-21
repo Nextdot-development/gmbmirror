@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { categoryInfo } from "./business";
 import { checklistDone, checklistRows, checklistVerified, type ChecklistRow } from "./checklist";
-import { gapsOf, positionBefore, tally } from "./keywords";
+import { gapsOf, positionBefore, rivalsOf, tally } from "./keywords";
 import { medicalWarnings } from "./medical";
 import { checkScore, resultMatch } from "./visibility";
 import type { Business, CompetitorSnapshot, Difficulty, GrowthState, PlacesHistory, Priority, Recommendation, VisibilityCheck } from "./types";
@@ -219,7 +219,7 @@ export function candidates(d: GrowthData, rows: ChecklistRow[]): Candidate[] {
   if (snap && weak)
     out.push(rec({ id: "competitor_rank", title: `Get into the top 10 for “${weak.phrase}”`, severity: 66, priority: "High", difficulty: "Advanced", href: "/app/competitors", measuredAt: snap.at,
       why: "People rarely look past the first results, so not appearing there means fewer calls and visits.",
-      evidence: [`Keyword check on ${fmt(snap.at)}: ${weak.position ? `#${weak.position}` : "not found"} for “${weak.phrase}”.`, ...competitorLines(snap).slice(0, 1), ...gapsOf(weak.metrics).slice(0, 2).map((g) => `Of the businesses shown for it, ${g.text}.`)],
+      evidence: [`Keyword check on ${fmt(snap.at)}: ${weak.position ? `#${weak.position}` : "not found"} for “${weak.phrase}”.`, ...competitorLines(snap).slice(0, 1), ...gapsOf(rivalsOf(weak).metrics).slice(0, 2).map((g) => `Of the businesses shown for it, ${g.text}.`)],
       steps: ["Open Competitors and read what Claude found for this keyword.", "Add the matching service to your Google profile, if you really offer it.", "Give that service its own page or section on your website, with your city.", "Check your keywords again in a month."], benefit: "Over time, a profile that can compete with the businesses already shown." }));
 
   const scan = d.places.scans.find(conclusive);

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { bandOf, cleanPhrases, currentResults, gapsOf, MAX_KEYWORDS, searchFor, tally } from "@/lib/keywords";
+import { bandOf, cleanPhrases, closest, currentResults, evidenceOf, gapsOf, MAX_KEYWORDS, rivalsOf, sameKey, searchFor, tally } from "@/lib/keywords";
 import { checkIdeas, checkPlan, researchFacts } from "@/lib/keyword-plan";
 import { suggestKeywords } from "@/lib/ai";
 import { keywordRanks, resetPlacesFallback } from "@/lib/places";
@@ -29,23 +29,27 @@ test("bands, totals and gaps come from the counts", () => {
 });
 
 test("suggestions: repeats, the business's own name, the city and forbidden medical wording are left out", () => {
-  const raw = { about: "A neurosurgeon.", keywords: [{ phrase: "neurosurgeon in Pune", group: "main", why: "w" }, { phrase: "Neurosurgeon", group: "main" }, { phrase: "City Neuro Clinic", group: "main" }, { phrase: "best spine surgeon", group: "speciality" }, { phrase: "brain tumour surgeon", group: "odd" }, "junk", { phrase: 5 }] };
-  assert.deepEqual(checkIdeas(raw, biz())!.ideas.map((i) => [i.phrase, i.group]), [["neurosurgeon", "main"], ["brain tumour surgeon", "speciality"]]);
+  const raw = { about: "A neurosurgeon.", keywords: [{ phrase: "neurosurgeon in Pune", group: "main", why: "w" }, { phrase: "Neurosurgeon", group: "main" }, { phrase: "City Neuro Clinic", group: "main" }, { phrase: "best neurosurgeon", group: "local" }, { phrase: "brain tumour surgeon", group: "odd" }, { phrase: "surgeon for brain tumors" }, { phrase: "permanent cure slip disc", group: "need" }, "junk", { phrase: 5 }] };
+  assert.deepEqual(checkIdeas(raw, biz())!.ideas.map((i) => [i.phrase, i.group]), [["neurosurgeon", "main"], ["best neurosurgeon", "local"], ["brain tumour surgeon", "speciality"]]);
   assert.equal(checkIdeas({ keywords: [] }, biz()), null);
   assert.equal(checkIdeas("text", biz()), null);
 });
 
-const good = { headline: "Strong for one search, unseen for the other", summary: "You are shown for one search. For the other, your profile may not name the service.", actions: [{ title: "List spine surgery", detail: "Add it in the Services section of your profile." }, { title: "Promise results", detail: "Say that a top position is guaranteed." }],
+const good = { headline: "Strong for one search, unseen for the other", summary: "You are shown for one search. For the other, your profile may not name the service.", actions: [{ title: "List spine surgery", detail: "Add it in the Services section of your profile.", why: "People may not see that you offer it.", keyword: "Spine surgeon", evidence: ["k1.position", "k9.made-up"] }, { title: "Promise results", detail: "Say that a top position is guaranteed.", why: "It sounds good to people.", keyword: "spine surgeon", evidence: ["k1.position"] },
+  { title: "Collect more reviews", detail: "Ask every patient after the visit.", why: "More reviews will improve your ranking.", keyword: "spine surgeon", evidence: ["k1.reviews"] }, { title: "Wrong keyword's evidence", detail: "Points to a fact of another keyword.", why: "It should not be shown.", keyword: "neurosurgeon", evidence: ["k1.position"] }],
   keywords: [{ phrase: "spine surgeon", why: "Your profile may not name this service.", next: "Add spine surgery as a service.", service: { name: "Spine surgery", description: "Consultation and surgery for back and neck problems." } }, { phrase: "neurosurgeon", why: "You are 77 places behind.", next: "Do something useful." }] };
 
 test("the plan: invented figures and promises are refused, the rest is kept", () => {
   const facts = researchFacts(biz(), "clinic", [result("spine surgeon", null), result("neurosurgeon", 4)]);
   const plan = checkPlan(good, facts, true, "now")!;
-  assert.deepEqual(plan.actions.map((a) => a.title), ["List spine surgery"]);
+  assert.deepEqual(plan.actions.map((a) => [a.title, a.keyword, a.evidence]), [["List spine surgery", "spine surgeon", ["Not in the 20 results Google returned for “spine surgeon”."]]], "only actions with evidence of their own keyword, and the evidence is our sentence");
   assert.deepEqual(plan.keywords.map((k) => [k.phrase, k.service?.name]), [["spine surgeon", "Spine surgery"]], "77 is in none of the facts");
   assert.equal(checkPlan({ ...good, summary: "You are 55 percent less visible than every business around you." }, facts, true), null);
   assert.equal(checkPlan({ ...good, headline: "We guarantee you will rank first" }, facts, true), null);
   assert.equal(checkPlan({}, facts, true), null);
+  for (const claim of ["Reviews are a ranking factor for this search in your city.", "Google prefers clinics with more photos in this search.", "Adding services will move you to a higher position in a month."])
+    assert.equal(checkPlan({ ...good, summary: claim }, facts, true), null, claim);
+  assert.ok(checkPlan({ ...good, summary: "Nothing here explains your position. Your category may play a part, but that cannot be confirmed." }, facts, true));
   const cure = { ...good, keywords: [{ ...good.keywords[0], service: { name: "Spine surgery", description: "The best doctor in town, with a guaranteed cure for back pain." } }] };
   assert.equal(checkPlan(cure, facts, true)!.keywords[0]?.service, undefined);
 });
@@ -53,7 +57,8 @@ test("the plan: invented figures and promises are refused, the rest is kept", ()
 test("Claude is told counts only, and nothing that names another business", () => {
   const facts = researchFacts(biz(), "clinic", [{ ...result("spine surgeon", null, { category: { same: 2, of: 9 } }), list: [{ name: "Rival Hospital" }] } as KeywordResult]);
   assert.doesNotMatch(JSON.stringify(facts), /Rival/);
-  assert.deepEqual(facts.keywords[0], { phrase: "spine surgeon", yourPosition: "not in the first 20", businessesCompared: 10, compared: ["reviews: 8 of 10 are ahead of you, you are ahead of 2"], filedUnderYourGoogleCategory: "2 of 9" });
+  assert.doesNotMatch(JSON.stringify(facts), /City Neuro/, "not even the owner's name: the plan does not need it");
+  assert.deepEqual(facts.keywords[0].evidence.map((e) => e.text), ["Not in the 20 results Google returned for “spine surgeon”.", "8 of 10 businesses in the top 10 have more reviews.", "2 of 9 other businesses in the top 10 have the same main Google category as you."]);
 });
 
 test("one search per keyword; a keyword Google did not answer is reported, never counted as not found", async () => {
@@ -69,7 +74,8 @@ test("one search per keyword; a keyword Google did not answer is reported, never
   const r = await keywordRanks(me.id, "Pune", ["spine surgeon", "broken", "neurosurgeon"]);
   assert.deepEqual(sent.sort(), ["broken in Pune", "neurosurgeon in Pune", "spine surgeon in Pune"]);
   assert.deepEqual(r.views.map((v) => [v.phrase, v.position, v.list.length]), [["spine surgeon", 12, 10], ["neurosurgeon", null, 10]]);
-  assert.deepEqual([r.failed, r.compared], [["broken"], 10], "a business met twice counts once");
+  assert.deepEqual([r.failed, r.compared, r.repeated], [["broken"], 10, 10], "a business met twice counts once");
+  assert.deepEqual(r.views.map((v) => v.returned), [12, 14]);
 });
 
 test("suggestions read only the owner's own website, or search the web when nothing else is known", async () => {
@@ -84,4 +90,35 @@ test("suggestions read only the owner's own website, or search the web when noth
   assert.deepEqual(sent.map((s) => s.tools?.[0].name), ["web_fetch", "web_search", undefined]);
   assert.deepEqual(sent[0].tools[0].allowed_domains, ["www.neuro.example"]);
   assert.equal(JSON.parse(sent[0].messages[0].content).website, "https://www.neuro.example/home");
+});
+
+test("the same search in other words, spelling or number is one keyword", () => {
+  assert.equal(sameKey("Brain tumour surgeons"), sameKey("surgeon for brain tumor"));
+  assert.notEqual(sameKey("spine surgeon"), sameKey("best spine surgeon"));
+  assert.notEqual(sameKey("दंत चिकित्सक"), sameKey("हड्डी रोग"));
+  assert.deepEqual(cleanPhrases(["spine surgeon", "spine surgeons near me"]), ["spine surgeon"]);
+});
+
+test("only the businesses above the owner explain a position", async () => {
+  const place = (id: string, n: number) => ({ id, rating: 4, userRatingCount: n });
+  globalThis.fetch = (async () => new Response(JSON.stringify({ places: [place("ChIJa00000001", 500), place("ChIJb00000001", 5), place("ChIJme00000001", 50), ...[1, 2, 3, 4, 5].map((i) => place(`ChIJz0000000${i}`, 900))] }), { status: 200 })) as typeof fetch;
+  const [v] = (await keywordRanks("ChIJme00000001", "Pune", ["spine surgeon"])).views;
+  assert.deepEqual([v.position, v.returned], [3, 8]);
+  const reviews = (m: { metric: string; ahead: number; known: number }[]) => { const x = m.find((y) => y.metric === "reviews")!; return [x.ahead, x.known]; };
+  assert.deepEqual([reviews(v.metrics), reviews(rivalsOf(v).metrics)], [[6, 7], [1, 2]], "the five below the owner are not counted");
+  assert.equal(evidenceOf(v, 1, { services: ["Knee care"], description: "" }).map((e) => e.text).join(" "),
+    "Position 3 of 8 results for “spine surgeon”. No business above you has a higher rating (2 compared). 1 of 2 businesses above you has more reviews. No business above you shows a website that you do not (2 compared). No business above you shows a phone number that you do not (2 compared). No business above you shows opening hours that you do not (2 compared). None of the services in your business details mentions “spine surgeon”. Your Google profile has no description.");
+});
+
+test("the most realistic keyword is the one nearest the top 3; without one, none is named", () => {
+  assert.equal(closest([result("a", 18), result("b", 5), result("c", 2), result("d", null)]), "b");
+  assert.equal(closest([result("c", 2), result("d", null)]), undefined);
+});
+
+test("a service in other words is not reported as missing", () => {
+  const missing = (phrase: string, services: string[]) => evidenceOf(result(phrase, 4), 1, { services }).some((e) => e.id === "k1.services");
+  assert.equal(missing("neurosurgeon", ["Neurosurgery"]), false);
+  assert.equal(missing("spine surgeon", ["Spinal care"]), false);
+  assert.equal(missing("spine surgeon", ["Knee surgery"]), true, "surgeon alone does not name the speciality");
+  assert.equal(missing("slip disc treatment", ["Neurosurgery"]), true);
 });

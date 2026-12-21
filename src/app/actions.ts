@@ -1211,10 +1211,10 @@ export async function checkKeywordsAction(loc: string, chosen: string[]): Promis
     const r = await keywordRanks(b.placeId, b.location, phrases);
     // Google does not charge for a search it did not answer.
     if (r.failed.length) await refundShared(`keywords:${user.id}`, r.failed.length);
-    const keywords = r.views.map(({ phrase, position, compared, metrics, category }) => ({ phrase, position, compared, metrics, ...(category ? { category } : {}) }));
+    const keywords = r.views.map(({ phrase, position, compared, metrics, returned, above, category }) => ({ phrase, position, compared, metrics, returned, ...(above ? { above } : {}), ...(category ? { category } : {}) }));
     const best = Math.min(...keywords.map((k) => k.position ?? Infinity));
     // Positions and counts only; names, ratings and other Google values are not kept.
-    await recordComparison(scope, { at: new Date().toISOString(), query: researchQuery(b), position: Number.isFinite(best) ? best : null, compared: r.compared, metrics: r.metrics, keywords, placeId: b.placeId });
+    await recordComparison(scope, { at: new Date().toISOString(), query: researchQuery(b), position: Number.isFinite(best) ? best : null, compared: r.compared, metrics: r.metrics, keywords, repeated: r.repeated, ...(r.failed.length ? { failed: r.failed } : {}), placeId: b.placeId });
     revalidatePath("/app", "layout");
     return { views: r.views, failed: r.failed };
   } catch (e) {
@@ -1252,7 +1252,7 @@ export async function keywordPlanAction(loc: string): Promise<FormState> {
   const rl = await takeShared(`draft:${user.id}`, LIMITS.draftPerUser);
   if (!rl.ok) return { error: waitMessage("AI requests", rl.retryAfterSec) };
   try {
-    const facts = researchFacts(b, categoryInfo(b.category, b.type).about, snap.keywords, await ownProfile(scope, b));
+    const facts = researchFacts(b, categoryInfo(b.category, b.type).about, snap.keywords, await ownProfile(scope, b), snap.repeated);
     await recordPlan(scope, snap, await planKeywords(b, facts));
     revalidatePath("/app/competitors");
     return { ok: "Ready." };

@@ -2,7 +2,7 @@ import "server-only";
 import { typeMatchesCategory } from "./business";
 import type { Business, CompetitorMetric, GoogleVerdict, KeywordResult } from "./types";
 import { analyseCompetitors, metricsForHistory, type Comparable } from "./competition";
-import { DEPTH, searchFor, TOP } from "./keywords";
+import { DEPTH, searchFor, TOP, rivalsAbove } from "./keywords";
 import { GRID_LANGUAGE, GRID_REGION, gridLeaders, gridPoints, gridSpacingKm, validPoint } from "./grid";
 import { GOOGLE_QUOTA, pausePlaces, reservePlaces, resetPlacesGuard } from "./places-guard";
 import type { GridLeader, GridPoint, LatLng } from "./types";
@@ -448,7 +448,7 @@ export type KeywordView = KeywordResult & {
  * Search per phrase, and one Place Details read when the owner is in none of them. A phrase Google did not answer is
  * returned in `failed`, never as "not found". Throws Google's error when none could be searched.
  */
-export async function keywordRanks(placeId: string, city: string, phrases: string[]): Promise<{ views: KeywordView[]; failed: string[]; metrics: CompetitorMetric[]; compared: number }> {
+export async function keywordRanks(placeId: string, city: string, phrases: string[]): Promise<{ views: KeywordView[]; failed: string[]; metrics: CompetitorMetric[]; compared: number; repeated: number }> {
   const found: { phrase: string; raw: RawPlace[] }[] = [], failed: string[] = [];
   let error: unknown;
   for (let i = 0; i < phrases.length; i += 4) {
@@ -480,7 +480,9 @@ export async function keywordRanks(placeId: string, city: string, phrases: strin
     const common = [...count].sort((x, y) => y[1] - x[1])[0];
     return [{
       phrase, position: at >= 0 ? at + 1 : null, compared: others.length,
-      metrics: metricsForHistory(analyseCompetitors(comparable(mine), others.map(comparable))),
+      metrics: metricsForHistory(analyseCompetitors(comparable(mine), others.map(comparable))), returned: raw.length,
+      // Only the businesses shown above the owner say something about why the owner is not higher.
+      ...(at > 0 && at < TOP ? { above: metricsForHistory(analyseCompetitors(comparable(mine), raw.slice(0, at).map(comparable))) } : {}),
       ...(mine.primaryType && typed.length ? { category: { same: count.get(mine.primaryType) ?? 0, of: typed.length } } : {}),
       list: top.map(summary), you: summary(mine),
       ...(common ? { commonType: { label: typed.find((p) => p.primaryType === common[0])!.primaryTypeDisplayName?.text ?? common[0].replace(/_/g, " "), count: common[1], of: typed.length } } : {}),
@@ -488,7 +490,9 @@ export async function keywordRanks(placeId: string, city: string, phrases: strin
   });
   // Every business met in any of the searches, counted once.
   const all = new Map(found.flatMap((f) => f.raw.slice(0, TOP)).filter((p) => p.id !== placeId).map((p) => [p.id, p]));
-  return { views, failed, metrics: metricsForHistory(analyseCompetitors(comparable(mine), [...all.values()].map(comparable))), compared: all.size };
+  const above = new Map<string, number>();
+  for (const v of views) for (const p of rivalsAbove(v)) above.set(p.id, (above.get(p.id) ?? 0) + 1);
+  return { views, failed, repeated: [...above.values()].filter((n) => n > 1).length, metrics: metricsForHistory(analyseCompetitors(comparable(mine), [...all.values()].map(comparable))), compared: all.size };
 }
 
 /* ---------------- Visibility grid ---------------- */
