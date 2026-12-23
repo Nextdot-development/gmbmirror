@@ -1,7 +1,7 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { env } from "./env";
-import { query, tx } from "./db-pg";
+import { query, read, tx } from "./db-pg";
 import { GRID_SIZE, gridPointsPerDay } from "./grid";
 import { db, type Scope } from "./store";
 import type { ScanFailure, ScanRun, TrackedKeyword } from "./types";
@@ -33,7 +33,7 @@ const toKeyword = (r: KeywordRow): TrackedKeyword => ({ id: r.id, phrase: r.phra
 
 export async function listTrackedKeywords(s: Scope): Promise<TrackedKeyword[]> {
   if (!pg()) return db.getLocal<TrackedKeyword[]>(s, "tracked_keywords", []);
-  return (await query<KeywordRow>("select id, phrase, enabled, created_at from public.tracked_keywords where user_id = $1 and location_id = $2 order by created_at, id", [s.userId, s.loc])).map(toKeyword);
+  return (await read<KeywordRow>("select id, phrase, enabled, created_at from public.tracked_keywords where user_id = $1 and location_id = $2 order by created_at, id", [s.userId, s.loc])).map(toKeyword);
 }
 
 /** Adds a phrase, or returns the one already there. Storage only: limits and checks belong to keyword management (Phase 2). */
@@ -42,7 +42,7 @@ export async function addTrackedKeyword(s: Scope, phrase: string): Promise<Track
     const made = await query<KeywordRow>(
       `insert into public.tracked_keywords (user_id, location_id, phrase) values ($1, $2, btrim($3))
        on conflict on constraint tracked_keywords_one_per_phrase do nothing returning id, phrase, enabled, created_at`, [s.userId, s.loc, phrase]);
-    const row = made[0] ?? (await query<KeywordRow>(
+    const row = made[0] ?? (await read<KeywordRow>(
       `select id, phrase, enabled, created_at from public.tracked_keywords where user_id = $1 and location_id = $2 and phrase_key = ${KEY_SQL(3)}`, [s.userId, s.loc, phrase]))[0];
     return toKeyword(row);
   }
@@ -134,7 +134,7 @@ export async function finishScanRun(s: Scope, run: ClaimedRun, end: RunEnd): Pro
 /** A location's scan runs, newest first. */
 export async function listScanRuns(s: Scope, limit = 50): Promise<ScanRun[]> {
   if (!pg()) return (await db.getLocal<DemoRun[]>(s, "visibility_scans", [])).slice(0, limit).map(({ leaseToken: _t, leaseUntil: _u, ...r }) => r);
-  const rows = await query<{ id: string; keyword_id: string | null; phrase: string; place_id: string; trigger: ScanRun["trigger"]; status: ScanRun["status"]; failure_reason: ScanFailure | null; points_total: number; points_measured: number | null; started_at: Date; finished_at: Date | null }>(
+  const rows = await read<{ id: string; keyword_id: string | null; phrase: string; place_id: string; trigger: ScanRun["trigger"]; status: ScanRun["status"]; failure_reason: ScanFailure | null; points_total: number; points_measured: number | null; started_at: Date; finished_at: Date | null }>(
     `select id, keyword_id, phrase, place_id, trigger, status, failure_reason, points_total, points_measured, started_at, finished_at
        from public.visibility_scans where user_id = $1 and location_id = $2 order by started_at desc limit $3`, [s.userId, s.loc, limit]);
   return rows.map((r) => ({

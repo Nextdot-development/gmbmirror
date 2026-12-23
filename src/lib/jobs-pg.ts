@@ -1,6 +1,6 @@
 import "server-only";
 import type { PoolClient } from "pg";
-import { query, tx } from "./db-pg";
+import { query, read, tx } from "./db-pg";
 import type { NewJob } from "./jobs";
 import type { Job, JobKind, JobStatus } from "./types";
 
@@ -31,7 +31,7 @@ export function toJob(r: Row): Job {
 }
 
 export async function pgListJobs(userId: string, loc?: string): Promise<Job[]> {
-  const rows = await query<Row>(
+  const rows = await read<Row>(
     `select * from public.jobs where user_id = $1 ${loc ? "and location_id = $2" : ""} order by created_at desc limit 400`,
     loc ? [userId, loc] : [userId],
   );

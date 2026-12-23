@@ -1,7 +1,7 @@
 import "server-only";
 import { randomInt } from "node:crypto";
 import { env } from "./env";
-import { query } from "./db-pg";
+import { query, read } from "./db-pg";
 import { CODE, COUNT_DAYS, KEEP_DAYS, reviewLink } from "./review-requests";
 import { db, type Scope } from "./store";
 
@@ -50,7 +50,7 @@ export async function markOpened(s: Scope, codes: string[]): Promise<{ opened: n
   if (!codes.length) return { opened: 0, clicked: [] };
   if (pg()) return ifReady(async () => {
     const opened = await query("update public.review_requests set opened_at = now() where user_id = $1 and location_id = $2 and code = any($3::text[]) and opened_at is null returning code", [s.userId, s.loc, codes]);
-    const clicked = await query<{ code: string }>("select code from public.review_requests where user_id = $1 and location_id = $2 and code = any($3::text[]) and clicked_at is not null", [s.userId, s.loc, codes]);
+    const clicked = await read<{ code: string }>("select code from public.review_requests where user_id = $1 and location_id = $2 and code = any($3::text[]) and clicked_at is not null", [s.userId, s.loc, codes]);
     return { opened: opened.length, clicked: clicked.map((r) => r.code) };
   }, { opened: 0, clicked: [] });
   let opened = 0;
@@ -63,7 +63,7 @@ export async function markOpened(s: Scope, codes: string[]): Promise<{ opened: n
 
 /** The last COUNT_DAYS days. A clicked link counts as a request even if the browser never reported it. Null: no tracking. */
 export async function linkCounts(s: Scope): Promise<LinkCounts | null> {
-  if (pg()) return ifReady(async () => (await query<LinkCounts>(
+  if (pg()) return ifReady(async () => (await read<LinkCounts>(
     `select count(*) filter (where opened_at is not null or clicked_at is not null)::integer as requests, count(clicked_at)::integer as clicks
        from public.review_requests where user_id = $1 and location_id = $2 and created_at > now() - make_interval(days => $3)`, [s.userId, s.loc, COUNT_DAYS]))[0], null);
   const rows = (await rowsOf(s)).filter((r) => fresh(r.createdAt, COUNT_DAYS));
@@ -83,7 +83,7 @@ export async function followLink(code: string, count: boolean): Promise<string |
 }
 
 async function findPg(code: string, count: boolean): Promise<Scope | null> {
-  const r = (await query<{ user_id: string; location_id: string; clicked: boolean }>(
+  const r = (await read<{ user_id: string; location_id: string; clicked: boolean }>(
     `select user_id, location_id, clicked_at is not null as clicked from public.review_requests where code = $1 and created_at > now() - make_interval(days => $2)`, [code, KEEP_DAYS]))[0];
   if (!r) return null;
   if (count && !r.clicked) await query("update public.review_requests set clicked_at = now() where code = $1 and clicked_at is null", [code]);

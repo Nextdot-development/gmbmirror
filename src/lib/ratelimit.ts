@@ -244,7 +244,7 @@ export async function takeShared(key: string, l: Limit, cost = 1): Promise<{ ok:
 
 export async function peekShared(key: string, l: Limit, cost = 1): Promise<{ ok: boolean; retryAfterSec: number }> {
   if (!shared()) return peek(key, l, cost);
-  const r = (await (await pg()).query<{ count: number; reset_at: Date }>("select count, reset_at from public.rate_limits where key = $1", [key]))[0];
+  const r = (await (await pg()).read<{ count: number; reset_at: Date }>("select count, reset_at from public.rate_limits where key = $1", [key]))[0];
   if (!r || r.reset_at.getTime() <= Date.now() || r.count + cost <= l.limit) return { ok: true, retryAfterSec: 0 };
   return { ok: false, retryAfterSec: Math.ceil((r.reset_at.getTime() - Date.now()) / 1000) };
 }
@@ -252,7 +252,7 @@ export async function peekShared(key: string, l: Limit, cost = 1): Promise<{ ok:
 /** What is left in the current window, without counting an attempt. */
 export async function quotaLeft(key: string, l: Limit): Promise<{ left: number; resetSec: number }> {
   const b = shared()
-    ? (await (await pg()).query<{ count: number; reset_at: Date }>("select count, reset_at from public.rate_limits where key = $1", [key])).map((r) => ({ count: r.count, resetAt: r.reset_at.getTime() }))[0]
+    ? (await (await pg()).read<{ count: number; reset_at: Date }>("select count, reset_at from public.rate_limits where key = $1", [key])).map((r) => ({ count: r.count, resetAt: r.reset_at.getTime() }))[0]
     : buckets.get(key);
   if (!b || b.resetAt <= Date.now()) return { left: l.limit, resetSec: 0 };
   return { left: Math.max(0, l.limit - b.count), resetSec: Math.ceil((b.resetAt - Date.now()) / 1000) };

@@ -42,6 +42,9 @@ export async function startPostgres(): Promise<TestDb> {
   await boot.end();
   const url = `postgresql://postgres@127.0.0.1:${port}/gmb`;
   const admin = new pg.Pool({ connectionString: url, max: 4 });
+  // pg-pool reports a connection that ends after end() has returned (the cluster stopping) as an error event; without a
+  // listener that is an uncaught error that fails the file.
+  admin.on("error", () => undefined);
   await admin.query(readFileSync(path.join(ROOT, "tests/db/supabase-stub.sql"), "utf8"));
   for (const f of readdirSync(path.join(ROOT, "supabase/migrations")).filter((x) => x.endsWith(".sql")).sort()) {
     await admin.query(readFileSync(path.join(ROOT, "supabase/migrations", f), "utf8"));
