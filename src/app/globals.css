@@ -22,6 +22,10 @@
   --color-brand: #2463ff;         /* electric blue: buttons, links, focus */
   --color-brand-strong: #1749d6;  /* deep blue: hover, small blue text on pale blue */
   --color-brand-soft: #80a5ff;    /* soft blue: secondary chart bars, decoration */
+  --color-violet: #7657e8;        /* logo violet: AI labels and small brand details only (4.9:1 on white) */
+  --color-violet-strong: #5b3fd0; /* small violet text on violet-soft (6.1:1) */
+  --color-violet-soft: #f3f0fe;   /* AI label and AI panel backgrounds */
+  --color-violet-line: #ddd5fb;   /* AI label borders */
   --color-accent: #2463ff;        /* icons, charts, highlights */
   --color-accent-strong: #1749d6;
   --color-accent-soft: #e8eeff;
@@ -93,6 +97,11 @@ em, i, cite { font-style: normal; }
   display: inline-flex; align-items: center; gap: 8px; color: var(--color-brand);
   font-size: 0.8125rem; line-height: 1rem; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase;
 }
+/* A short blue-to-violet dash, echoing the logo's layers. */
+.eyebrow::before, .brand-dash::before {
+  content: ""; display: inline-block; width: 16px; height: 3px; border-radius: 999px; flex-shrink: 0;
+  background: linear-gradient(90deg, var(--color-brand), var(--color-violet));
+}
 
 /* ---------- Tables: quiet headers, row lines, a hover tint ---------- */
 @layer base {
@@ -153,11 +162,12 @@ em, i, cite { font-style: normal; }
 .badge-ok { color: var(--color-ok); background: var(--color-ok-soft); border-color: #abefc6; }
 .badge-warn { color: var(--color-warn); background: var(--color-warn-soft); border-color: #fedf89; }
 .badge-bad { color: var(--color-bad); background: var(--color-bad-soft); border-color: #fecdca; }
+.badge-ai { color: var(--color-violet-strong); background: var(--color-violet-soft); border-color: var(--color-violet-line); }
 .badge-accent { color: var(--color-brand-strong); background: var(--color-pale); border-color: #c7d7fe; }
 
 /* ---------- Minimal charts ---------- */
 .meter { height: 8px; border-radius: 999px; background: var(--color-pale); overflow: hidden; }
-.meter > span { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--color-brand-soft), var(--color-brand)); transition: width 700ms var(--ease-weighted); }
+.meter > span { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--color-brand), var(--color-violet)); transition: width 700ms var(--ease-weighted); }
 
 /* ---------- Highlight panels: dashboard header, AI insight areas, onboarding intro ----------
  * White to pale blue, a soft blue glow in one corner and one thin orbit line. Used sparingly. */
@@ -199,13 +209,11 @@ em, i, cite { font-style: normal; }
 .side-link svg { color: var(--color-brand-soft); transition: color 300ms var(--ease-weighted); }
 .side-link:hover { background: var(--color-surface-2); color: var(--color-ink); }
 .side-link:hover svg { color: var(--color-brand); }
-.side-link[aria-current="page"] { background: var(--color-pale); color: var(--color-brand-strong); font-weight: 600; box-shadow: inset 3px 0 0 var(--color-brand); }
+.side-link[aria-current="page"], .nav-on {
+  background: linear-gradient(180deg, var(--color-brand), var(--color-violet)) left / 3px 100% no-repeat, var(--color-pale);
+  color: var(--color-brand-strong); font-weight: 600;
+}
 .side-link[aria-current="page"] svg { color: var(--color-brand); }
-
-/* ---------- Hero illustration ---------- */
-@keyframes float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
-.float { animation: float 7s ease-in-out infinite; }
-.float-slow { animation: float 9s ease-in-out -3s infinite; }
 
 /* ---------- Nav ---------- */
 .nav-bar {
@@ -261,3 +269,20 @@ em, i, cite { font-style: normal; }
 }
 @keyframes skeleton-shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
 @media (prefers-reduced-motion: reduce) { .skeleton { animation: none; } }
+
+/* ---------- Homepage hero dashboard (HeroDashboard.tsx) ----------
+   Parts enter one after another (--d), the draft reply is written word by word (--w), the connection dot pulses
+   a few times. The rest state is the final state, so with reduced motion everything is simply shown. */
+/* The hero heading sits beside the dashboard on wide screens, so it is a step smaller there. */
+@media (min-width: 1024px) { .hero-title { font-size: 3.5rem; line-height: 1.05; } }
+.hero-clean { background: linear-gradient(180deg, #ffffff 0%, #ffffff 45%, var(--color-base) 100%); color: var(--color-ink); }
+@keyframes hd-in { from { opacity: 0; transform: translateY(10px); } }
+@keyframes hd-word { from { opacity: 0; } }
+@keyframes hd-grow { from { transform: scaleX(0); } }
+@keyframes hd-ping { 0% { transform: scale(1); opacity: 0.6; } 100% { transform: scale(3); opacity: 0; } }
+@keyframes hd-rise { from { opacity: 0; transform: translateY(16px) scale(0.985); } }
+.hd { animation: hd-rise 800ms var(--ease-weighted) both; }
+.hd-in { animation: hd-in 600ms var(--ease-weighted) var(--d, 0ms) both; }
+.hd-word { animation: hd-word 260ms ease-out var(--w, 0ms) both; }
+.hd-grow { transform-origin: left; animation: hd-grow 900ms var(--ease-weighted) 700ms both; }
+.hd-dot::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: currentColor; color: var(--color-ok); animation: hd-ping 1.6s ease-out 600ms 3; }

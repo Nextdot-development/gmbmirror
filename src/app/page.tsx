@@ -6,7 +6,7 @@ import { LandingNav } from "@/components/LandingNav";
 import { Reveal } from "@/components/Reveal";
 import { TaglineReveal } from "@/components/TaglineReveal";
 import { Footer } from "@/components/Footer";
-import { HeroArt } from "@/components/HeroArt";
+import { HeroDashboard } from "@/components/HeroDashboard";
 
 const FAQ = [
   {
@@ -43,12 +43,13 @@ const FAQ = [
   },
 ];
 
-/** Facts about the product itself. No customer or performance numbers are claimed. */
-const FACTS = [
-  { n: "3", label: "AI models you can check", note: "Claude, plus ChatGPT and Gemini through their APIs" },
-  { n: "2", label: "customer questions per model", note: "Shown word for word, with the date" },
-  { n: "11", label: "point profile checklist", note: "Each item says why it matters" },
-  { n: "0", label: "posts without your approval", note: "Every reply and post starts as a draft" },
+/** The five things owners do in GMBmirror, as the product does them. No customer or performance numbers are claimed. */
+const JOBS = [
+  { t: "Google Business Profile", d: "Connect your profile and keep your details, hours and category right." },
+  { t: "Reviews", d: "Reply to every review with a draft from Claude that you edit and approve." },
+  { t: "Posts", d: "Draft updates and offers, approve them, and publish or schedule them to Google." },
+  { t: "Review requests", d: "Send your review link on WhatsApp. Every customer gets the same link." },
+  { t: "Local visibility", d: "See where you appear for your searches, and who is ahead of you." },
 ];
 
 const STEPS = [
@@ -100,43 +101,39 @@ export default function Home() {
     <>
       <LandingNav />
       <main id="main" className="overflow-x-clip">
-        {/* Hero: white to pale blue, with the product facts along its base */}
-        <section className="hero-bg relative">
-          <div className="mx-auto w-full max-w-[1200px] px-6 pb-14 pt-32 md:pt-40">
-            <div className="grid items-center gap-12 lg:grid-cols-[1fr_1.1fr] lg:gap-6">
-              <div>
-                <p className="inline-flex items-center gap-2 rounded-full border border-line bg-surface/80 px-3 py-1 caption-1 text-ink-soft shadow-[var(--shadow-card)]">
-                  <span className="rounded-full bg-brand px-2 py-0.5 caption-3 text-white">New</span> AI visibility checks for local businesses
+        {/* Hero: what the product is for, with a still of the dashboard, and the five things it is used for */}
+        <section className="hero-clean relative border-b border-line">
+          <div className="mx-auto w-full max-w-[1200px] px-6 pb-14 pt-28 md:pt-36">
+            <div className="grid grid-cols-1 items-center gap-12 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] lg:gap-12">
+              <div className="min-w-0">
+                <p className="brand-dash caption-1 flex items-center gap-2 text-ink-soft">Google Business Profile management for doctors, clinics, agencies and local businesses</p>
+                <h1 className="heading-1 hero-title mt-5 max-w-[580px] text-ink">Manage your business. Let AI handle the busywork.</h1>
+                <p className="title-1 mt-6 max-w-[520px] font-medium text-ink-soft">One place to manage your Google Business Profile, reviews, reputation and local growth.</p>
+                <p className="body-3 mt-4 max-w-[520px] text-muted">
+                  Connect your Google Business Profile, manage customer reviews, create posts, send review requests and
+                  understand your local visibility — with AI helping you work smarter.
                 </p>
-                <h1 className="heading-1 mt-6 max-w-[620px] text-ink">
-                  See how Google and AI describe your business
-                </h1>
-                <p className="body-3 mt-6 max-w-[540px] text-muted">
-                  Connect your Google Business Profile, reply to reviews faster, and check whether ChatGPT and Gemini
-                  name you when someone asks for a business like yours. Built for doctors, clinics and local shops.
-                </p>
-                <div className="mt-8 flex flex-wrap items-center gap-3">
-                  <Link href="/signup" className="btn btn-primary button-md">
+                <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+                  <Link href="/signup" className="btn btn-primary button-md justify-center">
                     Create your account <ArrowRight size={16} weight="bold" aria-hidden />
                   </Link>
-                  <a href="#how" className="btn btn-secondary button-md">See how it works</a>
+                  <a href="#how" className="btn btn-secondary button-md justify-center">See how it works</a>
                 </div>
                 <p className="caption-1 mt-6 flex items-start gap-2 text-muted">
-                  <ShieldCheck size={18} weight="fill" className="mt-px shrink-0 text-brand" aria-hidden /> Uses Google&apos;s official Business Profile API. Nothing posts until you approve it.
+                  <ShieldCheck size={18} weight="fill" className="mt-px shrink-0 text-brand" aria-hidden /> Uses Google&apos;s official Business Profile API. Nothing is published until you approve it.
                 </p>
               </div>
-              <HeroArt />
+              <HeroDashboard />
             </div>
 
-            <dl className="mt-14 grid grid-cols-2 gap-x-6 gap-y-8 border-t border-line pt-8 lg:grid-cols-4">
-              {FACTS.map((f) => (
-                <div key={f.label}>
-                  <dd className="heading-3 kpi">{f.n}</dd>
-                  <dt className="title-3 mt-1 text-ink">{f.label}</dt>
-                  <p className="caption-2 mt-1 text-muted">{f.note}</p>
-                </div>
+            <ul className="mt-16 grid gap-x-8 gap-y-6 border-t border-line pt-8 sm:grid-cols-2 lg:grid-cols-5" aria-label="What you manage in GMBmirror">
+              {JOBS.map((j) => (
+                <li key={j.t}>
+                  <p className="title-4 text-ink">{j.t}</p>
+                  <p className="caption-2 mt-1 text-muted">{j.d}</p>
+                </li>
               ))}
-            </dl>
+            </ul>
           </div>
         </section>
 

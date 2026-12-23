@@ -6,7 +6,7 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     name: BRAND_TITLE,
     short_name: BRAND.name,
-    description: "See how your business looks on Google and in AI answers, then fix what matters first.",
+    description: "Manage your Google Business Profile, customer reviews, posts and local growth in one place with AI-powered assistance.",
     start_url: "/app",
     display: "standalone",
     background_color: "#f5f8ff",

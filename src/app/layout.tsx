@@ -15,15 +15,14 @@ export const metadata: Metadata = {
   metadataBase: new URL(url),
   applicationName: BRAND.name,
   title: { default: BRAND_TITLE, template: `%s | ${BRAND.name}` },
-  description:
-    "Connect your Google Business Profile, reply to reviews with AI drafts you approve, publish posts, and track your local visibility. Built for doctors and local businesses.",
+  description: "Manage your Google Business Profile, customer reviews, posts and local growth in one place with AI-powered assistance.",
   openGraph: {
     title: BRAND_TITLE,
-    description: "See how your business looks on Google and in AI answers, then fix what matters first.",
+    description: "Manage your Google Business Profile, customer reviews, posts and local growth in one place with AI-powered assistance.",
     type: "website",
     siteName: BRAND.name,
   },
-  twitter: { card: "summary_large_image", title: BRAND_TITLE, description: "See how your business looks on Google and in AI answers." },
+  twitter: { card: "summary_large_image", title: BRAND_TITLE, description: "Manage your Google Business Profile, customer reviews, posts and local growth in one place with AI-powered assistance." },
   // Google Search Console ownership tag (needed to verify the domain for Google OAuth). Set GOOGLE_SITE_VERIFICATION.
   ...(process.env.GOOGLE_SITE_VERIFICATION?.trim() ? { verification: { google: process.env.GOOGLE_SITE_VERIFICATION.trim() } } : {}),
 };

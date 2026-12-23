@@ -31,7 +31,7 @@ export function GrowthRefresh({ stale, source, canAsk }: { stale: boolean; sourc
 
   return (
     <div className="flex flex-wrap items-center gap-2" aria-live="polite">
-      <span className={`badge ${source === "ai" ? "badge-ok" : ""}`}>{source === "ai" ? "Written by Claude from your data" : "Standard recommendations"}</span>
+      <span className={`badge ${source === "ai" ? "badge-ai" : ""}`}>{source === "ai" ? "Written by Claude from your data" : "Standard recommendations"}</span>
       {pending ? <span className="caption-2 text-muted">Updating with Claude…</span> : null}
       {msg ? <span className="caption-2 text-muted" role="status">{msg}</span> : null}
       {canAsk && source === "rules" && !pending ? (
