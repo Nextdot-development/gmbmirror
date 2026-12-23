@@ -147,8 +147,8 @@ export async function requireVerifiedUser(): Promise<User> {
  */
 export async function emailOf(userId: string): Promise<string | undefined> {
   if (env.mode() === "supabase") {
-    const { query } = await import("./db-pg");
-    const rows = await query<{ email: string | null }>("select email from auth.users where id = $1", [userId]);
+    const { read } = await import("./db-pg");
+    const rows = await read<{ email: string | null }>("select email from auth.users where id = $1", [userId]);
     return rows[0]?.email ?? undefined;
   }
   const users = await readJson<Record<string, { id: string; email: string; hash: string }>>(USERS_FILE, {});

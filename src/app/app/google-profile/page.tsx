@@ -6,7 +6,7 @@ import { env } from "@/lib/env";
 import { currentProfile, fetchLocations, gbpStatus, INSIGHTS_MAX_AGE_MS, live, refreshInsights } from "@/lib/gbp";
 import { checklistRows, STALE_DAYS, type ChecklistStatus } from "@/lib/checklist";
 import { historyFor, otherListings } from "@/lib/listing-history";
-import { categoryQuery } from "@/lib/places";
+import { researchQuery } from "@/lib/keywords";
 import { ExplainInsights, InsightsRefresh } from "@/components/forms";
 import { ConnectionNotices, GoogleConnectionPanel, type ConnectParams } from "@/components/GoogleConnection";
 import { toggleAuditAction } from "@/app/actions";
@@ -57,7 +57,7 @@ export default async function GooglePage({ searchParams }: { searchParams: Promi
   const [gbpScores, allPlaces] = await Promise.all([db.getLocal<{ at: string; score: number; location: string }[]>(scope, "gbp_scores", []), placesP]);
   const placesOn = env.placesConfigured();
   // History shown here is only what was measured for the current listing; other listings' history is kept.
-  const places = historyFor(allPlaces, b.placeId, categoryQuery(b));
+  const places = historyFor(allPlaces, b.placeId, researchQuery(b));
   const earlier = otherListings(allPlaces, b.placeId);
   const lastAudit = places.profileScores[0] ?? null;
   const rows = checklistRows(b, lastAudit);

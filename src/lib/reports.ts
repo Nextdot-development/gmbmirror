@@ -2,7 +2,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { db, type Scope } from "./store";
 import { historyFor, reportsWithoutCompetitorMovement } from "./listing-history";
-import { categoryQuery } from "./places";
+import { researchQuery, tally } from "./keywords";
 import { checkScore } from "./visibility";
 import { averagePosition, failedCount, foundCount, gridRange, gridSize, measuredCount, sameSeries, seriesKey } from "./grid";
 import { loadGrowth } from "./growth-server";
@@ -31,7 +31,7 @@ export async function buildMonthlyReport(scope: Scope, month: string, trigger: "
     db.getPlaces(scope), db.getReplies(scope), db.getPosts(scope), db.getChecks(scope), db.getGrowth(scope), db.getGoogle(scope),
     db.getLocal<{ at: string; rating?: number; count?: number }[]>(scope, "review_stats", []), db.getLocal<AutomationLogEntry[]>(scope, "automation_log", []),
   ]);
-  const places = historyFor(allPlaces, b.placeId, categoryQuery(b));
+  const places = historyFor(allPlaces, b.placeId, researchQuery(b));
   const sections: ReportSection[] = [];
 
   // Profile score
@@ -83,13 +83,15 @@ export async function buildMonthlyReport(scope: Scope, month: string, trigger: "
 
   // Competitors
   const comp = (places.competitors ?? []).filter((c) => inMonth(c.at, month))[0];
-  if (comp) {
-    const behind = comp.metrics.filter((m) => m.known && m.ahead > m.known / 2).map((m) => m.metric);
-    sections.push({ title: "Competitors", available: true, lines: [`Compared with ${comp.compared} nearby businesses for "${comp.query}".`,
-      comp.position ? `Your position in that search: ${comp.position}.` : "You were not in the top results of that search.",
-      // Counts are kept for the latest comparison only.
-      ...(!comp.metrics.length ? [] : [behind.length ? `Most competitors are ahead on: ${behind.join(", ")}.` : "You are level with or ahead of most competitors on every measure compared."])] });
-  } else sections.push(missing("Competitors", "No competitor comparison was run this month."));
+  if (comp?.keywords?.length) {
+    const behind = comp.metrics.filter((m) => m.known && m.ahead > m.known / 2).map((m) => m.metric), t = tally(comp.keywords);
+    sections.push({ title: "Competitors", available: true, lines: [`In the top 10 for ${t.top10} of ${t.total} keywords, top 3 for ${t.top3}.`,
+      ...comp.keywords.map((k) => `"${k.phrase}": ${k.position ? `position ${k.position}` : `not in the ${k.returned ?? 20} results returned`}.`),
+      ...(comp.failed ?? []).map((p) => `"${p}": not checked, Google did not answer.`),
+      // Counts are kept for the latest check only.
+      ...(!comp.metrics.length ? [] : [behind.length ? `Most businesses shown for these keywords are ahead on: ${behind.join(", ")}.` : "You are level with or ahead of most businesses shown for these keywords on every measure compared."])],
+      reason: "Positions in Google Places results for your city. They are estimates, not Google Maps rankings." });
+  } else sections.push(missing("Competitors", "No keyword check was run this month."));
 
   // Review link sharing: only actions taken in this app are counted, never whether a review was written.
   const shares = (await db.getLocal<Record<string, Record<string, number>>>(scope, "share_events", {}))[month];

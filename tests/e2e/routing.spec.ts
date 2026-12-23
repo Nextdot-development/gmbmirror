@@ -7,6 +7,7 @@ import { expect, PASSWORD, test } from "./support/fixtures";
 const PAGES = [
   { label: "Google profile", path: "/app/google-profile", h1: "Google profile" },
   { label: "Local visibility", path: "/app/local-visibility", h1: "Local visibility" },
+  { label: "Competitors", path: "/app/competitors", h1: "Competitors" },
   { label: "Citation Audit", path: "/app/citation-audit", h1: "Citation Audit" },
   { label: "Reviews", path: "/app/reviews", h1: "Reviews" },
   { label: "Review Requests", path: "/app/review-requests", h1: "Review Requests" },

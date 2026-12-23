@@ -28,9 +28,15 @@ export function pool(): Pool {
     connectionString: url,
     ssl: sslFor(host),
     max: Math.max(1, Number(process.env.DATABASE_POOL_MAX) || 3),
-    idleTimeoutMillis: 10_000,
+    // Production runs next to the database, so opening a connection is quick. A development machine can be far away
+    // (seconds per connection, and each one can fail on a poor route), so it keeps idle ones for longer.
+    idleTimeoutMillis: process.env.NODE_ENV === "production" ? 10_000 : 60_000,
     connectionTimeoutMillis: 10_000,
+    keepAlive: true,
   });
+  // An idle connection the other side closed: the pool has already dropped it and opens a new one when needed.
+  // Without this listener Node treats it as an uncaught error.
+  g.__gmbPgPool.on("error", (e) => console.warn(`[db] idle connection lost (${why(e)})`));
   return g.__gmbPgPool;
 }
 
@@ -47,10 +53,73 @@ const slowLog = (sql: string, ms: number) => {
   if (ms >= SLOW_MS) console.warn(`[db] slow ${Math.round(ms)}ms: ${sql.replace(/\s+/g, " ").trim().slice(0, 90)}`);
 };
 
+const why = (e: unknown) => (e as { code?: string } | null)?.code ?? (e instanceof Error ? e.message : "error");
+
+/** The connection itself failed (not the statement): closed, reset or unreachable, or the database is restarting. */
+function connectionLost(e: unknown): boolean {
+  const code = (e as { code?: string } | null)?.code ?? "";
+  if (/^(ECONNRESET|ECONNREFUSED|EPIPE|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|ENOTFOUND|EAI_AGAIN|08\w{3}|57P0[123])$/.test(code)) return true;
+  return e instanceof Error && /^Connection terminated|connection error and is not queryable/.test(e.message);
+}
+
+const TRIES = 3;
+/** No new try starts later than this, so a page waits for a bounded time and then reports the error. */
+const RETRY_WITHIN_MS = 12_000;
+
+/**
+ * Runs `step` again when the connection was lost. Only for steps that are safe to repeat: opening a connection (no
+ * statement was sent) and reads. Never for a write: its answer can be lost after the database has saved it.
+ */
+async function again<T>(step: () => Promise<T>): Promise<T> {
+  const t0 = performance.now();
+  for (let n = 1; ; n++) {
+    try {
+      return await step();
+    } catch (e) {
+      if (n >= TRIES || !connectionLost(e) || performance.now() - t0 > RETRY_WITHIN_MS) throw e;
+      console.warn(`[db] connection lost (${why(e)}), try ${n + 1} of ${TRIES}`);
+      await new Promise((r) => setTimeout(r, 150 * n));
+    }
+  }
+}
+
+// A connection in use can also break between statements. The statement that follows reports it; this listener only
+// keeps Node from treating it as an uncaught error.
+const heard = () => undefined;
+
+/** Borrows a connection for `use` and always gives it back. One that failed is closed instead of being reused. */
+async function borrow<T>(use: (c: PoolClient) => Promise<T>, open: () => Promise<PoolClient> = () => pool().connect()): Promise<T> {
+  const c = await open();
+  c.on("error", heard);
+  let failed: unknown;
+  try {
+    return await use(c);
+  } catch (e) {
+    failed = e;
+    throw e;
+  } finally {
+    c.release(connectionLost(failed));
+    c.off("error", heard);
+  }
+}
+
+const connect = () => again(() => pool().connect());
+
+/** One statement. Opening the connection is retried; the statement is not, because it may be a write. */
 export async function query<T = Record<string, unknown>>(sql: string, params: unknown[] = []): Promise<T[]> {
   const t0 = performance.now();
   try {
-    return (await pool().query(sql, params)).rows as T[];
+    return await borrow(async (c) => (await c.query(sql, params)).rows as T[], connect);
+  } finally {
+    slowLog(sql, performance.now() - t0);
+  }
+}
+
+/** One statement that changes nothing (a plain select, no function that writes). Asked again if the connection is lost. */
+export async function read<T = Record<string, unknown>>(sql: string, params: unknown[] = []): Promise<T[]> {
+  const t0 = performance.now();
+  try {
+    return await again(() => borrow(async (c) => (await c.query(sql, params)).rows as T[]));
   } finally {
     slowLog(sql, performance.now() - t0);
   }
@@ -59,19 +128,35 @@ export async function query<T = Record<string, unknown>>(sql: string, params: un
 /** Runs `fn` in one transaction (committed, or rolled back on any error). Slow transactions are logged. */
 export async function tx<T>(fn: (c: PoolClient) => Promise<T>): Promise<T> {
   const t0 = performance.now();
-  const c = await pool().connect();
-  const waited = performance.now() - t0;
-  if (waited >= SLOW_MS) console.warn(`[db] waited ${Math.round(waited)}ms for a connection (pool size ${process.env.DATABASE_POOL_MAX || 3})`);
+  // "begin" is part of opening: a connection that turns out to be dead there is replaced, and `fn` has not run yet.
+  // From `fn` on nothing is repeated.
+  const open = () => again(async () => {
+    const c = await pool().connect();
+    c.on("error", heard);
+    try {
+      await c.query("begin");
+      return c;
+    } catch (e) {
+      c.release(true);
+      throw e;
+    } finally {
+      c.off("error", heard);
+    }
+  });
   try {
-    await c.query("begin");
-    const out = await fn(c);
-    await c.query("commit");
-    return out;
-  } catch (e) {
-    await c.query("rollback").catch(() => undefined);
-    throw e;
+    return await borrow(async (c) => {
+      const waited = performance.now() - t0;
+      if (waited >= SLOW_MS) console.warn(`[db] waited ${Math.round(waited)}ms for a connection (pool size ${process.env.DATABASE_POOL_MAX || 3})`);
+      try {
+        const out = await fn(c);
+        await c.query("commit");
+        return out;
+      } catch (e) {
+        await c.query("rollback").catch(() => undefined);
+        throw e;
+      }
+    }, open);
   } finally {
-    c.release();
     slowLog("transaction", performance.now() - t0);
   }
 }
@@ -98,16 +183,20 @@ export function route(key: string): Route {
 
 type Index = { active: string; ids: string[]; mainRemoved?: boolean };
 
-async function readIndex(c: PoolClient | Pool, userId: string): Promise<Index | null> {
+/** Runs a select: on a transaction's own connection, or through `read` outside one. */
+type Ask = (sql: string, params: unknown[]) => Promise<Record<string, unknown>[]>;
+const inside = (c: PoolClient): Ask => async (sql, params) => (await c.query(sql, params)).rows;
+
+async function readIndex(ask: Ask, userId: string): Promise<Index | null> {
   // One round trip: the account row and its locations in order.
-  const acc = (await c.query(
+  const acc = (await ask(
     `select a.active_location, a.main_removed,
             coalesce((select array_agg(l.id order by l.position, l.created_at) from public.locations l where l.user_id = a.user_id), '{}') as ids
        from public.accounts a where a.user_id = $1`,
     [userId],
-  )).rows[0];
+  ))[0];
   if (!acc) return null;
-  return { active: acc.active_location, ids: acc.ids as string[], ...(acc.main_removed ? { mainRemoved: true } : {}) };
+  return { active: acc.active_location as string, ids: acc.ids as string[], ...(acc.main_removed ? { mainRemoved: true } : {}) };
 }
 
 /** Saves the location list: ids no longer listed are deleted with everything they hold (removing a location). */
@@ -137,11 +226,11 @@ async function ensureLocation(c: PoolClient, userId: string, loc: string) {
   await c.query("insert into public.locations (user_id, id, position) values ($1, 'main', 0) on conflict do nothing", [userId]);
 }
 
-async function readValue(c: PoolClient | Pool, userId: string, r: Exclude<Route, { t: "index" }>, forUpdate = false): Promise<unknown> {
+async function readValue(ask: Ask, userId: string, r: Exclude<Route, { t: "index" }>, forUpdate = false): Promise<unknown> {
   const fu = forUpdate ? " for update" : "";
-  if (r.t === "user") return (await c.query(`select value from public.user_records where user_id = $1 and key = $2${fu}`, [userId, r.key])).rows[0]?.value;
-  if (r.t === "google") return (await c.query(`select connection as value from public.google_connections where user_id = $1 and location_id = $2${fu}`, [userId, r.loc])).rows[0]?.value;
-  return (await c.query(`select value from public.location_records where user_id = $1 and location_id = $2 and key = $3${fu}`, [userId, r.loc, r.key])).rows[0]?.value;
+  if (r.t === "user") return (await ask(`select value from public.user_records where user_id = $1 and key = $2${fu}`, [userId, r.key]))[0]?.value;
+  if (r.t === "google") return (await ask(`select connection as value from public.google_connections where user_id = $1 and location_id = $2${fu}`, [userId, r.loc]))[0]?.value;
+  return (await ask(`select value from public.location_records where user_id = $1 and location_id = $2 and key = $3${fu}`, [userId, r.loc, r.key]))[0]?.value;
 }
 
 async function writeValue(c: PoolClient, userId: string, r: Exclude<Route, { t: "index" }>, value: unknown) {
@@ -173,8 +262,8 @@ async function writeValue(c: PoolClient, userId: string, r: Exclude<Route, { t: 
 
 export async function pgGet<T>(userId: string, key: string, fallback: T): Promise<T> {
   const r = route(key);
-  if (r.t === "index") return ((await readIndex(pool(), userId)) as T) ?? fallback;
-  const v = await readValue(pool(), userId, r);
+  if (r.t === "index") return ((await readIndex(read, userId)) as T) ?? fallback;
+  const v = await readValue(read, userId, r);
   return v === undefined || v === null ? fallback : (v as T);
 }
 
@@ -191,7 +280,7 @@ export async function pgGetMany(userId: string, keys: string[]): Promise<Record<
     else if (r.t === "google") { googleLocs.push(r.loc); back.set(`G|${r.loc}`, key); }
     else if (r.t === "user") { userKeys.push(r.key); back.set(`U|${r.key}`, key); }
   }
-  const rows = await query<{ t: string; loc: string; key: string; value: unknown }>(
+  const rows = await read<{ t: string; loc: string; key: string; value: unknown }>(
     `select 'L' as t, location_id as loc, key, value from public.location_records
        where user_id = $1 and (location_id, key) in (select * from unnest($2::text[], $3::text[]))
      union all
@@ -223,13 +312,13 @@ export async function pgUpdate<T>(userId: string, key: string, fallback: T, fn: 
   return tx(async (c) => {
     await lock(c, userId, key);
     if (r.t === "index") {
-      const cur = ((await readIndex(c, userId)) as T) ?? fallback;
+      const cur = ((await readIndex(inside(c), userId)) as T) ?? fallback;
       const next = fn(cur);
       if (next === undefined) return cur;
       await writeIndex(c, userId, next as Index);
       return next;
     }
-    const raw = await readValue(c, userId, r, true);
+    const raw = await readValue(inside(c), userId, r, true);
     const cur = raw === undefined || raw === null ? fallback : (raw as T);
     const next = fn(cur);
     if (next === undefined) return cur;
@@ -257,7 +346,7 @@ export async function pgDeleteAccount(userId: string): Promise<void> {
 /** Every location's business name for one user, in one query (the app's location menu). */
 /** Every location's switcher summary in one query: selected fields only, so no token ever leaves the database here. */
 export async function pgLocationSummaries(userId: string): Promise<SummaryRow[]> {
-  return query<SummaryRow>(
+  return read<SummaryRow>(
     `select l.id as location_id, b.value->>'name' as name, b.value->>'location' as city,
             g.connection->>'locationTitle' as g_title, g.connection->>'locationAddress' as g_address,
             coalesce(g.connection->>'accountTitle', g.connection->>'accountLabel') as account, g.connection->>'accountType' as account_type,
@@ -275,5 +364,5 @@ export type SummaryRow = {
 };
 
 export async function pgListUserIds(): Promise<string[]> {
-  return (await query<{ user_id: string }>("select user_id from public.accounts order by created_at")).map((r) => r.user_id);
+  return (await read<{ user_id: string }>("select user_id from public.accounts order by created_at")).map((r) => r.user_id);
 }

@@ -55,7 +55,7 @@ test.describe("public trust pages", () => {
 
   test("the privacy policy says what Citation Audit stores, uses and sends, and has its own date", async ({ page }) => {
     await page.goto("/privacy");
-    await expect(page.getByText("Last updated 17 December 2026")).toBeVisible();
+    await expect(page.getByText("Last updated 21 December 2026")).toBeVisible();
     for (const stored of ["listing links (URLs)", "comparison results", "your answers when you verify a listing", "date and time of checks"]) await expect(page.locator("#collect")).toContainText(stored);
     await expect(page.locator("#google")).toContainText("may be filled in from your connected Google Business Profile");
     await expect(page.locator("#use")).toContainText("To run a Citation Audit when you ask for one");

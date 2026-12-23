@@ -59,6 +59,8 @@ File: `supabase/migrations/20261121000000_gmbmirror_core.sql` (safe to run again
 - Functions: `claim_next_job(now, lease_seconds)` (FOR UPDATE SKIP LOCKED, fresh lease token) and `take_rate_limit(key, limit, window_ms, cost)` (atomic).
 - Deleting a user in Supabase Auth deletes their account and, through foreign keys, everything they own. Removing a location deletes its rows the same way.
 
+**Lost connections:** opening a connection, `begin` and plain reads are tried up to 3 times (no new try after 12 seconds). A write is never repeated once it was sent, because its answer can be lost after it was saved; the error is reported instead. The database is in Sydney, next to the production functions. From a machine far away, opening a connection can take seconds and sometimes fails, so development keeps idle connections for 60 seconds (production: 10).
+
 **Access:** the app reads and writes only from the server through `DATABASE_URL` (privileged; it bypasses RLS, and every query names its user). **Row Level Security is on for every table.** With the public key a signed-in user can read only their own accounts, locations, records, usage, tracked keyword and scan run rows, and can write nothing; `google_connections`, `jobs`, `rate_limits` and `migration_runs` have no policies (no access), and the two functions are revoked from the public roles. The browser never talks to the database: all Supabase calls are server side, and the auth cookies are httpOnly.
 
 **Atomicity:** every read-change-write (`updateKey`, `updateGoogle`, `updateLocal`, `updateLocations`) runs in a transaction under a per-user, per-record advisory lock with `SELECT … FOR UPDATE`, so it is safe across instances. A location must exist before data is written to it, so a late write can never bring back a removed location.
@@ -88,6 +90,7 @@ Names are exactly as the code reads them. **Public** means compiled into browser
 | `GOOGLE_PLACES_API_KEY` | no | for finder, audit, grid | |
 | `ANTHROPIC_API_KEY` | no | yes | `ANTHROPIC_MODEL` optional. |
 | `AI_MONTHLY_CALL_LIMIT`, `GBP_QPM_GUARD` | no | no | Defaults 600, 250. |
+| `KEYWORD_SEARCHES_PER_DAY` | no | no | Competitors page: Google searches per user per 24 hours, one per keyword checked or opened. Default 40. Each is a paid Google request. |
 | `GRID_POINTS_PER_DAY`, `PLACES_REQUESTS_PER_HOUR`, `COMPETITOR_NAMES_PER_HOUR` | no | no | Per user. Defaults 500, 500, 100. A value already set here wins over the default. |
 | `PLACES_QPM_GUARD` | no | no | Google Places requests a minute, all users together, per Google method. Default 300, at least 25. At most half of the quota shown in Google Cloud. After a 429 from Google that method pauses for everyone until Google's retry time. |
 | `COMPETITOR_NAME_CACHE_SECONDS` | no | **set to `0`** | `0` turns the name cache off. **If unset, the code keeps names in memory for 600 seconds**, which Google's policy does not clearly allow. At most 3600. |

@@ -2,8 +2,8 @@
 import { useActionState, useEffect, useRef, useState } from "react";
 import { Roboto } from "next/font/google";
 import {
-  competitorsAction, confirmCentreAction, profileAuditAction, rankScanAction,
-  type AuditState, type CompetitorState, type FormState, type GridState,
+  confirmCentreAction, profileAuditAction, rankScanAction,
+  type AuditState, type FormState, type GridState,
 } from "@/app/actions";
 import { GRID_MAX_KM, GRID_SIZE } from "@/lib/grid";
 import type { GridScan, LatLng } from "@/lib/types";
@@ -55,70 +55,6 @@ export function ProfileAudit() {
           </ul>
           <GoogleMapsAttribution />
         </div>
-      ) : null}
-    </div>
-  );
-}
-
-const yesNo = (v?: boolean) => (v === undefined ? "–" : v ? "Yes" : "No");
-
-/** Top 10 businesses for the category and city, with the owner's business highlighted, and a gap analysis. */
-export function Competitors({ placeId, again = false }: { placeId: string; again?: boolean }) {
-  const [s, action] = useActionState<CompetitorState, FormData>(competitorsAction, {});
-  return (
-    <div>
-      <form action={action}><SubmitButton small variant="secondary" pending="Searching Google">{s.list || again ? "Compare again" : "Compare with competitors"}</SubmitButton></form>
-      {s.error ? <p role="alert" className="field-error">{s.error}</p> : null}
-      {s.list ? (
-        <details className="mt-4">
-          <summary className="title-4 cursor-pointer text-brand-strong">See all {s.list.length} businesses and details</summary>
-          <p className="body-5 mt-3">
-            Google search: &ldquo;{s.query}&rdquo;. {s.position ? <>You are <strong>#{s.position}</strong> of {s.list.length}.</> : <>You are not in the top {s.list.length}.</>}
-          </p>
-          {s.commonType ? <p className="caption-2 mt-1 text-muted">Most common Google category among them: {s.commonType.label} ({s.commonType.count} of {s.commonType.of}).</p> : null}
-          {s.analysis ? (
-            <div className="mt-4 grid gap-4 md:grid-cols-2">
-              <div className="inset" aria-labelledby="cmp-gaps">
-                <h3 id="cmp-gaps" className="title-4">Where others are ahead</h3>
-                {s.analysis.gaps.length ? <ul className="body-6 mt-2 list-disc pl-5">{s.analysis.gaps.map((g) => <li key={g}>{g}</li>)}</ul> : <p className="body-6 mt-2 text-muted">No measure where most of them are ahead.</p>}
-              </div>
-              <div className="inset" aria-labelledby="cmp-strengths">
-                <h3 id="cmp-strengths" className="title-4">Where you are stronger</h3>
-                {s.analysis.strengths.length ? <ul className="body-6 mt-2 list-disc pl-5">{s.analysis.strengths.map((g) => <li key={g}>{g}</li>)}</ul> : <p className="body-6 mt-2 text-muted">No measure where you are ahead of most of them yet.</p>}
-              </div>
-              {s.analysis.actions.length ? (
-                <div className="inset md:col-span-2" aria-labelledby="cmp-actions">
-                  <h3 id="cmp-actions" className="title-4">Recommended actions</h3>
-                  <ol className="body-6 mt-2 list-decimal pl-5">{s.analysis.actions.map((a) => <li key={a}>{a}</li>)}</ol>
-                </div>
-              ) : null}
-              {s.analysis.notes.length ? <ul className="caption-2 text-muted md:col-span-2">{s.analysis.notes.map((n) => <li key={n}>{n}</li>)}</ul> : null}
-            </div>
-          ) : null}
-          <div className="mt-4 overflow-x-auto">
-            <table className="w-full min-w-[640px] text-left body-6">
-              <thead className="caption-3 text-muted">
-                <tr><th className="py-2 pr-3">#</th><th className="py-2 pr-3">Business</th><th className="py-2 pr-3">Rating</th><th className="py-2 pr-3">Reviews</th><th className="py-2 pr-3">Photos</th><th className="py-2 pr-3">Website</th><th className="py-2 pr-3">Phone</th><th className="py-2">Type</th></tr>
-              </thead>
-              <tbody>
-                {s.list.map((p, i) => (
-                  <tr key={p.id} className={`border-t border-line ${p.id === placeId ? "bg-accent-soft font-semibold" : ""}`}>
-                    <td className="py-2 pr-3">{i + 1}</td>
-                    <td className="py-2 pr-3">{p.name}{p.id === placeId ? " (you)" : ""}</td>
-                    <td className="py-2 pr-3">{p.rating?.toFixed(1) ?? "–"}</td>
-                    <td className="py-2 pr-3">{p.reviews}</td>
-                    <td className="py-2 pr-3">{p.photos === undefined ? "–" : p.photos >= 10 ? "10+" : p.photos}</td>
-                    <td className="py-2 pr-3">{yesNo(p.website)}</td>
-                    <td className="py-2 pr-3">{yesNo(p.phone)}</td>
-                    <td className="py-2">{p.type ?? "–"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <p className="hint">Photos: Google returns at most 10 photos per place here, so 10+ means &ldquo;at least 10&rdquo;. &ldquo;–&rdquo; means Google did not say.</p>
-          <GoogleMapsAttribution />
-        </details>
       ) : null}
     </div>
   );

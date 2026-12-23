@@ -15,7 +15,7 @@ export const LEGAL: {
   governingLaw?: string;
 } = {
   updated: "11 December 2026",
-  privacyUpdated: "17 December 2026",
+  privacyUpdated: "21 December 2026",
 };
 
 /** The public trust pages, in menu order. */

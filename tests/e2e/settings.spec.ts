@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { aiCalls, expect, mockAI, PLACE, retype, setGoogleListing, sideways, submit, test } from "./support/fixtures";
+import { aiCalls, checkKeywords, expect, mockAI, PLACE, retype, setGoogleListing, sideways, submit, test } from "./support/fixtures";
 
 // Settings: every change is validated, saved on the server, shown after a reload, and used by every page that needs
 // it. The two forms (business information, AI preferences) never overwrite each other.
@@ -105,22 +105,21 @@ test("changing the type or category updates questions, comparisons and the dashb
   await page.goto("/app/settings");
   await page.locator("#f-category").selectOption("Hospital");
   await saveBusiness(page);
-  await page.goto("/app/local-visibility");
-  const cmp = page.locator("section", { has: page.locator("#cmp-h") });
-  await submit(page, cmp.getByRole("button", { name: "Compare with competitors" }));
-  await expect.poll(() => account.data().places?.competitors?.[0]?.query).toBe("hospitals in Bhubaneswar");
+  await checkKeywords(page, ["hospital"]);
+  await expect.poll(() => account.data().places?.competitors?.[0]?.query).toBe("your keywords in Bhubaneswar");
   await page.goto("/app");
-  await expect(page.locator("main")).toContainText("competitor comparison,");
+  await expect(page.locator("main")).toContainText("keyword check,");
 
-  // A different category compares the owner with different businesses: the old comparison is not shown as current.
+  // Another city has other businesses: the old results are not shown as current.
   await page.goto("/app/settings");
   await page.locator("#f-category").selectOption("Eye Hospital");
+  await retype(page.locator("#f-location"), "Cuttack");
   await saveBusiness(page);
   await page.goto("/app");
   await expect(page.locator("header")).toContainText("Eye Hospital");
-  await expect(page.locator("main")).toContainText("No comparison yet.");
+  await expect(page.locator("main")).toContainText("No keyword check yet.");
   await page.goto("/app/ai-visibility");
-  expect((await page.locator("details ul li").allTextContents()).some((q) => q.includes("eye hospitals in Bhubaneswar"))).toBe(true);
+  expect((await page.locator("details ul li").allTextContents()).some((q) => q.includes("eye hospitals in Cuttack"))).toBe(true);
   expect(account.data().places.competitors).toHaveLength(1); // kept in history, just not shown as current
 
   // A new type: the category list changes and an invalid old category is never kept.

@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useActionState, useEffect, useRef, useState } from "react";
 import {
-  addGoogleLocationAction, contactAction, resendConfirmationAction, deleteAccountAction, emailReportAction, removeLocationAction, saveNotificationPrefsAction, requestPasswordResetAction, setNewPasswordAction, addInsightAction, chooseLocationAction, createReportAction, explainCompetitorsAction, explainInsightsAction, deleteInsightAction, editInsightAction, editPostAction, logInAction, postComposerAction, refreshFromGoogleAction, refreshInsightsAction,
+  addGoogleLocationAction, contactAction, resendConfirmationAction, deleteAccountAction, emailReportAction, removeLocationAction, saveNotificationPrefsAction, requestPasswordResetAction, setNewPasswordAction, addInsightAction, chooseLocationAction, createReportAction, explainInsightsAction, deleteInsightAction, editInsightAction, editPostAction, logInAction, postComposerAction, refreshFromGoogleAction, refreshInsightsAction,
   replyAction, runVisibilityAction, saveAiPreferencesAction, saveAutomationAction, saveBusinessAction, saveGuideNotesAction, signUpAction, type FormState,
 } from "@/app/actions";
 import { Field, Msg, SubmitButton } from "./ui";
@@ -174,9 +174,9 @@ export function AiPreferencesForm({ initial }: { initial: Business }) {
       <Field label="Services (optional)" name="services" as="textarea" rows={3} error={e.services}
         defaultValue={s.values?.services ?? initial.services?.join("\n")}
         hint="Up to 10, one per line. Used in post drafts and for service questions in AI visibility checks. Only list what you really offer." />
-      <Field label="Search phrases to track (optional)" name="keywords" as="textarea" rows={3} error={e.keywords}
+      <Field label="Keywords to be found for (optional)" name="keywords" as="textarea" rows={3} error={e.keywords}
         defaultValue={s.values?.keywords ?? initial.keywords?.join("\n")}
-        hint="Up to 5, one per line, for example: skin clinic near me. Offered in the local visibility grid." />
+        hint="Up to 8, one per line, for example: skin specialist. Checked on the Competitors page and offered in the local visibility grid." />
       <Field label="Review request message (optional)" name="reviewMessage" as="textarea" rows={3} error={e.reviewMessage}
         defaultValue={s.values?.reviewMessage ?? initial.reviewMessage}
         hint="Your own WhatsApp message asking for a review, used on the Review Requests page. Use {customer} for the customer's name, {name} for the business name and {link} for the review link. Empty: the standard message for your category and language." />
@@ -638,16 +638,6 @@ export function ExplainInsights() {
   return (
     <form action={action} className="flex flex-col items-start gap-2">
       <SubmitButton variant="secondary" small pending="Asking Claude">Explain these numbers</SubmitButton>
-      {s.error ? <Msg state={s} /> : null}
-    </form>
-  );
-}
-
-export function ExplainCompetitors() {
-  const [s, action] = useActionState(explainCompetitorsAction, init);
-  return (
-    <form action={action} className="flex flex-col items-start gap-2">
-      <SubmitButton variant="secondary" small pending="Asking Claude">Explain why they may be more visible</SubmitButton>
       {s.error ? <Msg state={s} /> : null}
     </form>
   );

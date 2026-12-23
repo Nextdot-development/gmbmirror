@@ -72,7 +72,7 @@ export function positiveSetting(name: string, fallback: number): number {
   return Number.isFinite(n) && n >= 1 ? Math.floor(n) : fallback;
 }
 /**
- * Google Places requests per user and hour: business finder, profile audit, competitor comparison, and finding the
+ * Google Places requests per user and hour: business finder, profile audit, and finding the
  * middle of a grid. Grid searches and competitor names have their own limits, so none of the three can block another.
  */
 export const placesLimit = (): Limit => ({ limit: positiveSetting("PLACES_REQUESTS_PER_HOUR", 500), windowMs: HOUR_MS });
@@ -84,6 +84,12 @@ export const placesLimit = (): Limit => ({ limit: positiveSetting("PLACES_REQUES
 export const placesMinuteLimit = (): Limit => ({ limit: Math.max(25, positiveSetting("PLACES_QPM_GUARD", 300)), windowMs: 60_000 });
 /** Competitor names read from Google per user and hour. Names still in the short cache are not counted. */
 export const competitorNamesLimit = (): Limit => ({ limit: positiveSetting("COMPETITOR_NAMES_PER_HOUR", 100), windowMs: HOUR_MS });
+
+/**
+ * Keyword research: Google searches per user and day, one for each keyword checked or opened. These ask for ratings and
+ * review counts, so Google charges for each one.
+ */
+export const keywordLimit = (): Limit => ({ limit: positiveSetting("KEYWORD_SEARCHES_PER_DAY", 40), windowMs: 24 * HOUR_MS });
 
 /**
  * Citation Audit: directories searched, one paid Claude web search each (about $0.04). Per user and day, per user and
@@ -238,7 +244,7 @@ export async function takeShared(key: string, l: Limit, cost = 1): Promise<{ ok:
 
 export async function peekShared(key: string, l: Limit, cost = 1): Promise<{ ok: boolean; retryAfterSec: number }> {
   if (!shared()) return peek(key, l, cost);
-  const r = (await (await pg()).query<{ count: number; reset_at: Date }>("select count, reset_at from public.rate_limits where key = $1", [key]))[0];
+  const r = (await (await pg()).read<{ count: number; reset_at: Date }>("select count, reset_at from public.rate_limits where key = $1", [key]))[0];
   if (!r || r.reset_at.getTime() <= Date.now() || r.count + cost <= l.limit) return { ok: true, retryAfterSec: 0 };
   return { ok: false, retryAfterSec: Math.ceil((r.reset_at.getTime() - Date.now()) / 1000) };
 }
@@ -246,7 +252,7 @@ export async function peekShared(key: string, l: Limit, cost = 1): Promise<{ ok:
 /** What is left in the current window, without counting an attempt. */
 export async function quotaLeft(key: string, l: Limit): Promise<{ left: number; resetSec: number }> {
   const b = shared()
-    ? (await (await pg()).query<{ count: number; reset_at: Date }>("select count, reset_at from public.rate_limits where key = $1", [key])).map((r) => ({ count: r.count, resetAt: r.reset_at.getTime() }))[0]
+    ? (await (await pg()).read<{ count: number; reset_at: Date }>("select count, reset_at from public.rate_limits where key = $1", [key])).map((r) => ({ count: r.count, resetAt: r.reset_at.getTime() }))[0]
     : buckets.get(key);
   if (!b || b.resetAt <= Date.now()) return { left: l.limit, resetSec: 0 };
   return { left: Math.max(0, l.limit - b.count), resetSec: Math.ceil((b.resetAt - Date.now()) / 1000) };

@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { categoryInfo } from "./business";
 import { checklistDone, checklistRows, checklistVerified, type ChecklistRow } from "./checklist";
+import { gapsOf, positionBefore, rivalsOf, tally } from "./keywords";
 import { medicalWarnings } from "./medical";
 import { checkScore, resultMatch } from "./visibility";
 import type { Business, CompetitorSnapshot, Difficulty, GrowthState, PlacesHistory, Priority, Recommendation, VisibilityCheck } from "./types";
@@ -59,8 +60,9 @@ const METRIC_NOUN: Record<string, string> = { rating: "rating", reviews: "review
 
 /** One sentence per compared measure, built from counts only. */
 export function competitorLines(s: CompetitorSnapshot): string[] {
-  const lines: string[] = [];
-  lines.push(s.position ? `#${s.position} of ${s.compared + 1} Google results for “${s.query}”.` : `Not in the top ${s.compared} Google results for “${s.query}”.`);
+  const lines: string[] = [], list = s.keywords ?? [], t = tally(list);
+  lines.push(`In the top 10 for ${t.top10} of ${t.total} keywords, top 3 for ${t.top3}.`);
+  for (const k of list.filter((x) => x.position === null).slice(0, 2)) lines.push(`Not found for “${k.phrase}”.`);
   for (const m of s.metrics) {
     if (!m.known) continue;
     if (m.metric === "website" || m.metric === "phone" || m.metric === "hours") {
@@ -90,19 +92,18 @@ export function measures(d: GrowthData, rows: ChecklistRow[]): Measure[] {
       ? { key: "visibility", label: "AI visibility", value: checkScore(check), at: check.checkedAt, detail: `Named in ${check.results.filter((r) => resultMatch(r) === "named").length} of ${check.results.length} AI answers`, href: "/app/ai-visibility" }
       : { key: "visibility", label: "AI visibility", detail: "Not measured yet: run an AI visibility check", href: "/app/ai-visibility" },
   ];
-  const known = snap?.metrics.filter((m) => m.known > 0) ?? [];
   out.push(
-    snap && known.length
+    snap?.keywords?.length
       ? {
           key: "competitors",
-          label: "Against competitors",
-          // Average share of compared businesses that are not ahead of the owner, across the measures compared.
-          value: Math.round((known.reduce((s, m) => s + (m.known - m.ahead) / m.known, 0) / known.length) * 100),
+          label: "Keyword rankings",
+          // Share of the owner's keywords with the business among the first 10 results.
+          value: Math.round((tally(snap.keywords).top10 / snap.keywords.length) * 100),
           at: snap.at,
-          detail: `Level with or ahead of most on ${known.filter((m) => m.ahead * 2 <= m.known).length} of ${known.length} measures`,
-          href: "/app/local-visibility",
+          detail: `Top 10 for ${tally(snap.keywords).top10} of ${snap.keywords.length} keywords`,
+          href: "/app/competitors",
         }
-      : { key: "competitors", label: "Against competitors", detail: "Not measured yet: run the competitor comparison", href: "/app/local-visibility" },
+      : { key: "competitors", label: "Keyword rankings", detail: "Not measured yet: check your keywords", href: "/app/competitors" },
   );
   if (scan) {
     const top3 = top3Count(scan), measured = measuredCount(scan);
@@ -138,8 +139,8 @@ export function candidates(d: GrowthData, rows: ChecklistRow[]): Candidate[] {
   const cmp = (m: string) => {
     const x = metric(m);
     if (!x || !snap) return undefined;
-    if (x.youHave === false) return `Competitor comparison on ${fmt(snap.at)}: ${x.ahead} of the ${x.known} businesses compared show ${METRIC_NOUN[m]}; yours does not.`;
-    if (x.ahead > 0 && x.youHave === undefined) return `Competitor comparison on ${fmt(snap.at)}: ${x.ahead} of the ${x.known} businesses compared ${m === "rating" ? "have a higher rating" : `have more ${m}`}.`;
+    if (x.youHave === false) return `Keyword check on ${fmt(snap.at)}: ${x.ahead} of the ${x.known} businesses compared show ${METRIC_NOUN[m]}; yours does not.`;
+    if (x.ahead > 0 && x.youHave === undefined) return `Keyword check on ${fmt(snap.at)}: ${x.ahead} of the ${x.known} businesses compared ${m === "rating" ? "have a higher rating" : `have more ${m}`}.`;
     return undefined;
   };
   const auditEvidence = (what: string) => (audit ? `Profile audit on ${fmt(audit.at)}: Google shows ${what}.` : undefined);
@@ -150,7 +151,7 @@ export function candidates(d: GrowthData, rows: ChecklistRow[]): Candidate[] {
       why: "Without your Google Place ID this app cannot read your public Google profile, compare you with nearby businesses or check where you appear in local search.",
       evidence: ["No Google Place ID is saved for your business."],
       steps: ["Open Settings.", "Press Find on Google next to Google Place ID, or paste the ID if you have it.", "Pick your business from the matches and save."],
-      benefit: "Unlocks the profile audit, competitor comparison and visibility grid, which feed every other recommendation." }));
+      benefit: "Unlocks the profile audit, keyword check and visibility grid, which feed every other recommendation." }));
   } else if (!audit) {
     out.push(rec({ id: "run_audit", title: "Run your first Google profile audit", severity: 88, priority: "High", difficulty: "Easy", href: "/app/google-profile",
       why: "The audit reads your public Google listing and shows what is missing, which is the starting point for every profile fix.",
@@ -213,13 +214,13 @@ export function candidates(d: GrowthData, rows: ChecklistRow[]): Candidate[] {
         steps: ["Look at the primary category in your Google Business Profile.", "If it is wrong, change it to the one that names your main service.", "If the category in this app is wrong, change it in Settings instead."], benefit: "You are compared and found under the right category." }));
   }
 
-  if (snap) {
-    if (snap.position === null)
-      out.push(rec({ id: "competitor_rank", title: `Get into the top results for “${snap.query}”`, severity: 60, priority: "Medium", difficulty: "Advanced", href: "/app/local-visibility", measuredAt: snap.at,
-        why: "People rarely look past the first results, so not appearing there means fewer calls and visits.",
-        evidence: [`Competitor comparison on ${fmt(snap.at)}: not in the top ${snap.compared} Google results for “${snap.query}”.`, ...competitorLines(snap).slice(1, 3)],
-        steps: ["Work through the profile fixes listed here first.", "Keep collecting reviews from every customer.", "Make sure your website names your services and city in plain text.", "Compare again in a month."], benefit: "Over time, a profile that can compete with the businesses already shown." }));
-  }
+  // The first of the owner's keywords (the most important first) without a place in the top 10.
+  const weak = snap?.keywords?.find((k) => k.position === null || k.position > 10);
+  if (snap && weak)
+    out.push(rec({ id: "competitor_rank", title: `Get into the top 10 for “${weak.phrase}”`, severity: 66, priority: "High", difficulty: "Advanced", href: "/app/competitors", measuredAt: snap.at,
+      why: "People rarely look past the first results, so not appearing there means fewer calls and visits.",
+      evidence: [`Keyword check on ${fmt(snap.at)}: ${weak.position ? `#${weak.position}` : "not found"} for “${weak.phrase}”.`, ...competitorLines(snap).slice(0, 1), ...gapsOf(rivalsOf(weak).metrics).slice(0, 2).map((g) => `Of the businesses shown for it, ${g.text}.`)],
+      steps: ["Open Competitors and read what Claude found for this keyword.", "Add the matching service to your Google profile, if you really offer it.", "Give that service its own page or section on your website, with your city.", "Check your keywords again in a month."], benefit: "Over time, a profile that can compete with the businesses already shown." }));
 
   const scan = d.places.scans.find(conclusive);
   if (scan) {
@@ -261,9 +262,9 @@ export function candidates(d: GrowthData, rows: ChecklistRow[]): Candidate[] {
   }
 
   if (b.placeId && audit && !snap)
-    out.push(rec({ id: "run_competitors", title: "Compare yourself with nearby competitors", severity: 48, priority: "Medium", difficulty: "Easy", href: "/app/local-visibility",
-      why: "Knowing where the top businesses near you are ahead shows which fixes matter most.",
-      evidence: ["No competitor comparison has been run yet."], steps: ["Open Local visibility.", "Press Compare with competitors."], benefit: "Recommendations based on real nearby businesses." }));
+    out.push(rec({ id: "run_competitors", title: "Check the searches you should be found for", severity: 48, priority: "Medium", difficulty: "Easy", href: "/app/competitors",
+      why: "Your real competitors are the businesses shown for the searches your customers type.",
+      evidence: ["No keyword check has been run yet."], steps: ["Open Competitors.", "Press Find my keywords and choose the ones that fit.", "Press Check my rankings."], benefit: "Recommendations based on the searches that matter to you." }));
   if (b.placeId && audit && !scan)
     out.push(rec({ id: "run_grid", title: "Check where you appear around your area", severity: 44, priority: "Medium", difficulty: "Easy", href: "/app/local-visibility",
       why: "Your position changes with the searcher's location; a grid scan shows how far your visibility reaches.",
@@ -312,11 +313,12 @@ export function recentChanges(d: GrowthData): Change[] {
     const both = overlap(g1, g2), now = top3Count(both.now), was = top3Count(both.before);
     if (now !== was) out.push({ text: `Top 3 for “${g1.keyword}” at ${now} of ${both.points} points, ${now > was ? "up" : "down"} from ${was}`, direction: now > was ? "up" : "down", at: g1.at });
   }
-  const [s1, ...olderSnaps] = d.places.competitors ?? [];
-  const s2 = s1 ? olderSnaps.find((s) => s.query === s1.query) : undefined;
-  if (s1 && s2 && s1.position !== s2.position) {
-    const better = (s1.position ?? 99) < (s2.position ?? 99);
-    out.push({ text: `Position for “${s1.query}”: ${s1.position ? `#${s1.position}` : "not in the top results"}, was ${s2.position ? `#${s2.position}` : "not in the top results"}`, direction: better ? "up" : "down", at: s1.at });
+  const [s1, s2] = d.places.competitors ?? [];
+  for (const k of s1?.keywords ?? []) {
+    const was = positionBefore(s2, k.phrase);
+    if (was === undefined || was === k.position) continue;
+    const say = (p: number | null) => (p ? `#${p}` : "not found");
+    out.push({ text: `Position for “${k.phrase}”: ${say(k.position)}, was ${say(was)}`, direction: (k.position ?? 99) < (was ?? 99) ? "up" : "down", at: s1.at });
   }
   const recent = (d.now ?? Date.now()) - 30 * DAY;
   for (const c of d.growth.completed) if (Date.parse(c.at) >= recent) out.push({ text: `Marked done: ${c.title}`, direction: "done", at: c.at });

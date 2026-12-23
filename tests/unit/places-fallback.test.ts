@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { competitors, findPlaces, fromLegacy, LegacyPlacesError, PlacesError, profileAudit, resetPlacesFallback, scanGrid } from "@/lib/places";
+import { findPlaces, fromLegacy, keywordRanks, LegacyPlacesError, PlacesError, profileAudit, resetPlacesFallback, scanGrid } from "@/lib/places";
 import type { Business } from "@/lib/types";
 
 // A fake fetch: no request leaves the machine. Each test says how the new and the older API answer.
@@ -73,7 +73,7 @@ test("profile audit through the older API scores the same fields", async () => {
   assert.equal(a.items.find((i) => i.label === "Primary category")?.value, "Dentist");
 });
 
-test("competitors through the older API: photo counts unknown, so no photo comparison is made", async () => {
+test("a keyword check through the older API: photo counts unknown, so no photo comparison is made", async () => {
   fakeGoogle({
     modern: denied,
     older: (url) =>
@@ -81,11 +81,11 @@ test("competitors through the older API: photo counts unknown, so no photo compa
         ? json(200, { status: "OK", results: [oldPlace("ChIJcomp000001", { photos: [{}] }), oldPlace("ChIJcomp000002"), oldPlace("ChIJmine000001", { user_ratings_total: 3, rating: 4.0 })] })
         : assert.fail("details not needed: the business is in the list"),
   });
-  const c = await competitors("ChIJmine000001", business);
-  assert.equal(c.position, 3);
-  assert.ok(c.list.every((p) => p.photos === undefined));
-  assert.ok(c.gaps.some((g) => g.includes("reviews")));
-  assert.ok(!c.gaps.some((g) => g.includes("photos")));
+  const [v] = (await keywordRanks("ChIJmine000001", "Pune", ["dentist"])).views;
+  assert.equal(v.position, 3);
+  assert.ok(v.list.every((p) => p.photos === undefined));
+  assert.equal(v.metrics.find((m) => m.metric === "reviews")!.ahead, 2);
+  assert.equal(v.metrics.find((m) => m.metric === "photos")?.known ?? 0, 0);
 });
 
 test("visibility grid: never answered by the older API; the refusal explains the setting to fix", async () => {

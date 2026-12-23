@@ -124,7 +124,7 @@ export default async function ConnectGoogle({ searchParams }: { searchParams: Pr
         <details className="mt-10 border-t border-line pt-6" data-testid="public-listing">
           <summary className="body-5 cursor-pointer font-medium">Can&apos;t connect now? Find your public Google listing instead</summary>
           <p className="caption-2 mb-4 mt-2 text-muted">
-            This only lets the app read your public listing (profile audit, competitor comparison, review link). It does not connect, verify or prove
+            This only lets the app read your public listing (profile audit, keyword check, review link). It does not connect, verify or prove
             ownership of your Business Profile. You can connect Google later in Settings.
           </p>
           <section aria-labelledby="listing-h">
