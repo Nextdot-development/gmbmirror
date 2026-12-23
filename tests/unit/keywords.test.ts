@@ -107,7 +107,9 @@ test("only the businesses above the owner explain a position", async () => {
   const reviews = (m: { metric: string; ahead: number; known: number }[]) => { const x = m.find((y) => y.metric === "reviews")!; return [x.ahead, x.known]; };
   assert.deepEqual([reviews(v.metrics), reviews(rivalsOf(v).metrics)], [[6, 7], [1, 2]], "the five below the owner are not counted");
   assert.equal(evidenceOf(v, 1, { services: ["Knee care"], description: "" }).map((e) => e.text).join(" "),
-    "Position 3 of 8 results for “spine surgeon”. No business above you has a higher rating (2 compared). 1 of 2 businesses above you has more reviews. No business above you shows a website that you do not (2 compared). No business above you shows a phone number that you do not (2 compared). No business above you shows opening hours that you do not (2 compared). None of the services in your business details mentions “spine surgeon”. Your Google profile has no description.");
+    "Position 3 of 8 results for “spine surgeon”. No business above you has a higher rating (2 compared). 1 of 2 businesses above you has more reviews. No business above you shows a website that you do not (2 compared). No business above you shows a phone number that you do not (2 compared). No business above you shows opening hours that you do not (2 compared). None of the services saved in GMBmirror mentions “spine surgeon”. Your Google profile has no description.");
+  // Services saved in GMBmirror are not the Google profile's own list, which is not read here: the text must not suggest it is.
+  assert.equal(evidenceOf(v, 1, {}).find((e) => e.id === "k1.services")?.text, "No services are saved in GMBmirror. The services on your Google profile were not checked.");
 });
 
 test("the most realistic keyword is the one nearest the top 3; without one, none is named", () => {

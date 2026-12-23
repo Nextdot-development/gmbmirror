@@ -91,8 +91,8 @@ export function evidenceOf(r: KeywordResult, n: number, own: { services?: string
   if (r.category?.of) add("category", `${r.category.same} of ${r.category.of} other businesses in the top 10 have the same main Google category as you.`);
   const topic = keyWords(r.phrase).filter((w) => !GENERIC.test(w)), words = topic.length ? topic : keyWords(r.phrase);
   const shares = (t: string) => keyWords(t).some((x) => words.some((w) => related(x, w)));
-  if (!own.services?.length) add("services", "No services are saved in your business details.");
-  else if (!own.services.some(shares)) add("services", `None of the services in your business details mentions “${r.phrase}”.`);
+  if (!own.services?.length) add("services", "No services are saved in GMBmirror. The services on your Google profile were not checked.");
+  else if (!own.services.some(shares)) add("services", `None of the services saved in GMBmirror mentions “${r.phrase}”.`);
   if (own.description !== undefined && !shares(own.description)) add("description", own.description ? `Your Google description does not mention “${r.phrase}”.` : "Your Google profile has no description.");
   return out;
 }
