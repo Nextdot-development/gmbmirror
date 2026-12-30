@@ -44,3 +44,27 @@ test("navigation hint: shown while items are off-screen, fades at the end, hidde
   await nav.evaluate((n) => (n.scrollLeft = 0));
   await expect.poll(async () => (await hint()).cls).toContain("opacity-100");
 });
+
+test("sidebar scrolls on its own when it is taller than the window; the page scrolls separately", async ({ page, account }) => {
+  if (page.viewportSize()!.width < 768) return; // On phones the menu is a sideways strip above the page.
+  await page.setViewportSize({ width: 1360, height: 560 });
+  await page.goto("/app");
+  const aside = page.locator("aside");
+  const box = await aside.evaluate((a) => ({ scroll: a.scrollHeight, client: a.clientHeight, overflow: getComputedStyle(a).overflowY }));
+  expect(box.overflow).toBe("auto");
+  expect(box.scroll).toBeGreaterThan(box.client); // the menu is taller than a 560px window
+
+  // Wheel over the sidebar moves the sidebar, not the page.
+  const a = (await aside.boundingBox())!;
+  await page.mouse.move(a.x + a.width / 2, a.y + 300);
+  await page.mouse.wheel(0, 2000);
+  await expect.poll(() => aside.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  await expect(page.getByRole("button", { name: "Log out" })).toBeInViewport();
+
+  // Wheel over the page moves the page; the sidebar stays where it is.
+  const before = await aside.evaluate((el) => el.scrollTop);
+  await page.mouse.move(a.x + a.width + 400, a.y + 300);
+  await page.mouse.wheel(0, 600);
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  expect(await aside.evaluate((el) => el.scrollTop)).toBe(before);
+});
